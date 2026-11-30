@@ -1,0 +1,2131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Reefy</title>
+<style>
+  :root { color-scheme: dark; }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #01030a; font: 13px -apple-system, system-ui, sans-serif; color: rgba(255,255,255,.9); }
+  canvas#water, canvas#sea, canvas#bloom { position: fixed; inset: 0; display: block; width: 100%; height: 100%; }
+  canvas#bloom { pointer-events: none; mix-blend-mode: screen; filter: blur(9px) brightness(1.6); opacity: .85; }
+  .vignette { position: fixed; inset: 0; pointer-events: none;
+    background:
+      radial-gradient(ellipse 120% 90% at 50% 42%, rgba(0,0,0,0) 34%, rgba(0,0,0,.22) 70%, rgba(0,0,0,.66) 100%),
+      linear-gradient(to bottom, rgba(0,0,0,.18) 0%, rgba(0,0,0,0) 20%, rgba(0,0,0,0) 70%, rgba(0,0,0,.32) 100%); }
+  .grain { position: fixed; inset: 0; pointer-events: none; opacity: .045; mix-blend-mode: overlay; background-repeat: repeat; }
+
+  /* fake desktop */
+  .mock { position: fixed; inset: 0; pointer-events: none; }
+  body.bare .mock { display: none; }
+  .menubar { height: 26px; display: flex; gap: 18px; align-items: center; padding: 0 14px; background: rgba(10,16,26,.34); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); }
+  .menubar i { margin-left: auto; font-style: normal; }
+  .icons { position: absolute; top: 50px; right: 24px; display: grid; gap: 22px; text-align: center; font-size: 12px; text-shadow: 0 1px 3px #000; }
+  .icons em { display: block; width: 58px; height: 46px; margin: 0 auto 6px; border-radius: 7px; background: linear-gradient(#74b9ef, #3d8bd3); }
+  .icons em.doc { width: 40px; height: 50px; border-radius: 4px; background: linear-gradient(#f4f6f8, #cfd6dd); }
+  .dock { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); display: flex; gap: 10px; padding: 8px 10px; border-radius: 18px; background: rgba(255,255,255,.10); border: 1px solid rgba(255,255,255,.13); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); }
+  .dock em { width: 44px; height: 44px; border-radius: 11px; opacity: .9; }
+
+  /* field note */
+  .note { position: fixed; right: 30px; bottom: 96px; max-width: 360px; text-align: right; pointer-events: none; opacity: 0; transform: translateY(8px); transition: opacity 2.4s ease, transform 2.4s ease; text-shadow: 0 1px 12px rgba(0,0,0,.9); }
+  .note.on { opacity: 1; transform: none; }
+  .note small { display: block; font-size: 10px; letter-spacing: .16em; text-transform: uppercase; color: rgba(255,255,255,.5); }
+  .note h3 { font: 400 27px ui-serif, "New York", Georgia, serif; margin: 5px 0 1px; letter-spacing: .01em; }
+  .note h4 { font: italic 400 13px ui-serif, "New York", Georgia, serif; color: rgba(255,255,255,.6); }
+  .note p { font: 400 13.5px/1.5 ui-serif, "New York", Georgia, serif; color: rgba(255,255,255,.8); margin-top: 9px; }
+
+  .hud { position: fixed; top: 40px; left: 50%; transform: translateX(-50%); text-align: center; pointer-events: none; opacity: 0; transition: opacity 1.2s; font: 400 14px ui-serif, "New York", Georgia, serif; letter-spacing: .04em; color: rgba(255,236,190,.9); text-shadow: 0 1px 10px #000, 0 0 2px #000; white-space: nowrap; }
+  .hud.on { opacity: 1; }
+  .hud.on span { pointer-events: auto; cursor: pointer; }
+  .hud em { display: block; margin-top: 5px; color: rgba(255,255,255,.75); min-height: 18px; }
+  .hud i { display: block; margin-top: 4px; font-style: normal; font-size: 12px; color: rgba(255,236,190,.62); }
+  .log button.on { background: rgba(120,235,215,.2); border-color: rgba(120,235,215,.55); }
+  .log header em { color: rgba(255,236,190,.85); margin-right: 10px; }
+  .log h1 small { font-size: 14px; color: rgba(255,236,190,.8); margin-left: 10px; }
+
+  .whisper { position: fixed; left: 30px; bottom: 96px; max-width: 380px; pointer-events: none; opacity: 0; transform: translateY(8px); transition: opacity 2.2s ease, transform 2.2s ease; font: italic 400 15px/1.5 ui-serif, "New York", Georgia, serif; color: rgba(255,255,255,.82); text-shadow: 0 1px 12px rgba(0,0,0,.9); }
+  .whisper.on { opacity: 1; transform: none; }
+  .whisper small { display: block; font: 600 10px -apple-system, system-ui, sans-serif; letter-spacing: .16em; text-transform: uppercase; color: rgba(255,236,190,.6); margin-bottom: 5px; }
+
+  /* controls */
+  .panel { position: fixed; left: 16px; top: 42px; width: 318px; border-radius: 12px; background: rgba(6,12,20,.74); border: 1px solid rgba(255,255,255,.12); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); font-size: 12px; color: rgba(255,255,255,.82); }
+  .phead { display: flex; justify-content: space-between; align-items: center; padding: 8px 8px 8px 12px; font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: rgba(255,255,255,.55); font-weight: 600; }
+  .pbody { padding: 0 12px 12px; }
+  .panel.closed { width: auto; } .panel.closed .pbody { display: none; }
+  .panel label { display: block; margin: 10px 0 6px; color: rgba(255,255,255,.62); }
+  .panel label em { font-style: normal; color: rgba(255,255,255,.38); }
+  .panel button, .log button { font: inherit; color: inherit; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.14); border-radius: 6px; padding: 4px 8px; cursor: pointer; }
+  .panel button:hover, .log button:hover { background: rgba(255,255,255,.17); }
+  .panel button.on { background: rgba(120,235,215,.2); border-color: rgba(120,235,215,.55); color: #b9f5ea; }
+  .row { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+  .row input[type=range] { flex: 1; accent-color: #78ebd7; }
+  .meters { display: grid; gap: 4px; margin-top: 9px; }
+  .meters div { display: grid; grid-template-columns: 52px 1fr; align-items: center; color: rgba(255,255,255,.45); font-size: 11px; }
+  .meters i { display: block; height: 3px; border-radius: 2px; background: rgba(255,255,255,.1); overflow: hidden; }
+  .meters b { display: block; height: 100%; width: 0; background: #78ebd7; }
+  .hint { margin-top: 10px; color: rgba(255,255,255,.4); font-size: 11px; line-height: 1.45; }
+
+  /* logbook */
+  .log { position: fixed; inset: 0; display: none; overflow: auto; padding: 56px 6vw 60px; background: rgba(1,4,10,.82); -webkit-backdrop-filter: blur(22px); backdrop-filter: blur(22px); }
+  .log.on { display: block; }
+  .log header { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; margin-bottom: 26px; }
+  .log h1 { font: 400 34px ui-serif, "New York", Georgia, serif; }
+  .log header p { color: rgba(255,255,255,.55); margin-top: 6px; max-width: 620px; line-height: 1.5; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 18px; }
+  .card { border-radius: 12px; overflow: hidden; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.1); }
+  .card canvas { display: block; width: 100%; height: 170px; }
+  .card div { padding: 12px 14px 14px; }
+  .card h3 { font: 400 20px ui-serif, "New York", Georgia, serif; }
+  .card h4 { font: italic 400 12px ui-serif, "New York", Georgia, serif; color: rgba(255,255,255,.55); margin-bottom: 8px; }
+  .card p { font: 400 13px/1.5 ui-serif, "New York", Georgia, serif; color: rgba(255,255,255,.78); min-height: 58px; }
+  .card code { display: block; margin: 10px 0; font: 10.5px/1.5 ui-monospace, Menlo, monospace; color: rgba(140,230,215,.7); }
+</style>
+</head>
+<body>
+<canvas id="water"></canvas>
+<canvas id="sea"></canvas>
+<canvas id="bloom"></canvas>
+<div class="vignette"></div>
+<div class="grain" id="grain"></div>
+
+<div class="mock">
+  <div class="menubar"><b>Finder</b><span>File</span><span>Edit</span><span>View</span><span>Go</span><span>Window</span><span>Help</span><i id="clock"></i></div>
+  <div class="icons"><div><em></em>Projects</div><div><em></em>Hackathon</div><div><em class="doc"></em>Notes.txt</div></div>
+  <div class="dock"><em style="background:#3b82f6"></em><em style="background:#22c55e"></em><em style="background:#f59e0b"></em><em style="background:#ef4444"></em><em style="background:#8b5cf6"></em><em style="background:#e5e7eb"></em><em style="background:#14b8a6"></em></div>
+</div>
+
+<div class="note" id="note"><small id="noteWhen"></small><h3 id="noteName"></h3><h4 id="noteLatin"></h4><p id="noteText"></p></div>
+
+<div class="whisper" id="whisper"><small id="whisperKind"></small><span id="whisperText"></span></div>
+
+<div class="hud ui" id="hud"><span id="hudStat"></span><i id="hudTask"></i><em id="hudMsg"></em></div>
+
+<div class="panel ui" id="panel">
+  <div class="phead"><span>Reefy &middot; mockup controls</span><button id="pToggle">&ndash;</button></div>
+  <div class="pbody">
+    <label>Mood <em>&mdash; stands in for the input helper</em></label>
+    <div class="row" id="moods">
+      <button data-mood="live" class="on">Live</button><button data-mood="rest">Resting</button><button data-mood="type">Typing fast</button><button data-mood="focus">Deep focus</button><button data-mood="tense">Frustrated</button><button data-mood="away">Away</button>
+    </div>
+    <div class="meters">
+      <div><span>arousal</span><i><b id="mA"></b></i></div>
+      <div><span>tension</span><i><b id="mN"></b></i></div>
+      <div><span>focus</span><i><b id="mF"></b></i></div>
+    </div>
+    <label>Time of day <em id="timeLabel"></em></label>
+    <div class="row"><input type="range" id="hour" min="0" max="24" step="0.25"><button id="now" class="on">Now</button></div>
+    <label>Creatures <em>&mdash; imagined by Fable 5.2</em></label>
+    <div class="row"><button id="summon">Summon next</button><button id="openLog">Logbook</button><button id="desk">Desktop on/off</button></div>
+    <label>Play <em>&mdash; progress is saved in this browser</em></label>
+    <div class="row"><button id="showBtn">Fish show</button><button id="reset">Reset progress</button></div>
+    <p class="hint">Catch falling sparks with the cursor (+1 light). Click rock to plant (3 light), a creature to record it, open water to feed the fish. Live mood reads typing and cursor on this page.</p>
+  </div>
+</div>
+
+<div class="log ui" id="log">
+  <header>
+    <div><h1>Logbook<small id="logCount"></small></h1><p>Every species here was imagined by Fable 5.2 and written as a small spec; the page only knows how to draw what the spec describes. In the real build a new one is written each day.</p></div>
+    <div><em id="logMsg"></em><button id="crossBtn" style="display:none">Cross the selected pair (5 light)</button> <button id="closeLog">Close</button></div>
+  </header>
+  <div class="cards" id="cards"></div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  const TAU = Math.PI * 2;
+  const $ = (id) => document.getElementById(id);
+  const canvas = $('sea');
+  const ctx = canvas.getContext('2d');
+  const shaftCanvas = document.createElement('canvas');
+  const sctx = shaftCanvas.getContext('2d');
+  const params = new URLSearchParams(location.search);
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const num = (key, fallback) => {
+    const v = Number(params.get(key));
+    return params.has(key) && Number.isFinite(v) ? v : fallback;
+  };
+
+  const DEMO = params.has('demo');
+  const CONFIG = {
+    lat: num('lat', 30),
+    lon: num('lon', -new Date().getTimezoneOffset() / 4),
+    density: num('density', 1),
+    speed: num('speed', 1),
+  };
+
+  const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const smoothstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+  const mix3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+  const rgba = (c, a) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a > 0 ? (a < 1 ? +a.toFixed(3) : 1) : 0})`;
+  const hash = (n) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
+
+  let W = 0, H = 0, M = 0, DPR = 1, frame = 0;
+  let snow = [], microbes = [], rings = [], puffs = [], creatures = [], ridges = [], fish = [];
+  const cam = { x: 0, y: 0 };
+  const school = { a: Math.random() * 6.28, x: 0, y: 0 };
+  let lampK = 0, frameDt = 0.016;
+
+  // ---------- sprites ----------
+  function makeSprite(color) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const g = c.getContext('2d');
+    const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grad.addColorStop(0, rgba(color, 1));
+    grad.addColorStop(0.2, rgba(color, 0.6));
+    grad.addColorStop(0.5, rgba(color, 0.17));
+    grad.addColorStop(1, rgba(color, 0));
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 64, 64);
+    return c;
+  }
+  const sprites = new Map();
+  function sprite(c) {
+    const key = ((c[0] >> 3) << 10) | ((c[1] >> 3) << 5) | (c[2] >> 3);
+    let s = sprites.get(key);
+    if (!s) {
+      if (sprites.size > 300) sprites.clear();
+      s = makeSprite(c);
+      sprites.set(key, s);
+    }
+    return s;
+  }
+  function glow(g, x, y, r, c, a) {
+    if (a <= 0.003) return;
+    g.globalAlpha = a > 1 ? 1 : a;
+    g.drawImage(sprite(c), x - r, y - r, r * 2, r * 2);
+    g.globalAlpha = 1;
+  }
+  const WHITE = [255, 255, 255];
+
+  const bokeh = (() => {
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const g = c.getContext('2d');
+    const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grad.addColorStop(0, 'rgba(200,225,255,0.5)');
+    grad.addColorStop(0.8, 'rgba(200,225,255,0.62)');
+    grad.addColorStop(0.9, 'rgba(215,235,255,0.85)');
+    grad.addColorStop(1, 'rgba(200,225,255,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 64, 64);
+    return c;
+  })();
+
+  // ---------- water: one fragment shader ----------
+  const water = $('water');
+  const gl = water.getContext('webgl', { antialias: false, alpha: false, powerPreference: 'low-power' });
+  const glU = {};
+  let useGL = false;
+  if (gl) {
+    const fs = `
+      precision highp float;
+      uniform vec2 uRes; uniform float uT; uniform vec3 uTop; uniform vec3 uBot; uniform vec3 uShaft; uniform vec3 uMood;
+      uniform float uShaftK; uniform float uLean; uniform float uGlow; uniform vec2 uCam;
+      float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+        return mix(mix(hash(i), hash(i+vec2(1.0,0.0)), f.x), mix(hash(i+vec2(0.0,1.0)), hash(i+vec2(1.0,1.0)), f.x), f.y); }
+      float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 5; i++) { s += a*noise(p); p = p*2.03 + vec2(17.0, 9.0); a *= 0.5; } return s; }
+      void main(){
+        vec2 uv = gl_FragCoord.xy / uRes;
+        float y = 1.0 - uv.y;
+        float asp = uRes.x / uRes.y;
+        vec3 col = mix(uTop, uBot, smoothstep(0.0, 1.0, pow(y, 0.75)));
+        vec2 p = vec2(uv.x*asp, uv.y) + uCam*0.03;
+        float murk = fbm(p*1.6 + vec2(uT*0.012, -uT*0.008));
+        col *= 0.72 + 0.56*murk;
+        float sx = ((uv.x - 0.5)*asp - uLean*y*1.1 + uCam.x*0.04) / (1.0 + y*0.55);
+        float r = fbm(vec2(sx*3.4 + uT*0.02, uT*0.035));
+        float r2 = noise(vec2(sx*11.0 - uT*0.05, uT*0.06));
+        float rays = smoothstep(0.40, 0.76, r) * (0.55 + 0.45*r2);
+        rays *= exp(-y*2.2) * (0.78 + 0.22*noise(vec2(sx*42.0, y*3.0 - uT*0.1)));
+        col += uShaft * rays * uShaftK * 0.6;
+        float ca = pow(noise(vec2(uv.x*asp*9.0 + uT*0.15, uT*0.2)), 3.0) * exp(-y*9.0);
+        col += uShaft * ca * uShaftK * 0.5;
+        col += uShaft * uShaftK * 0.16 * exp(-y*3.2);
+        vec2 g = vec2((uv.x - 0.5 - 0.12*sin(uT*0.03))*asp, y - 1.1);
+        col += uMood * uGlow * 1.7 * exp(-dot(g, g)*2.2) * (0.75 + 0.5*murk);
+        col += uMood * uGlow * 0.16 * fbm(p*4.0 + uT*0.02) * y;
+        col += (hash(gl_FragCoord.xy + fract(uT)) - 0.5) / 255.0 * 1.6;
+        gl_FragColor = vec4(col, 1.0);
+      }`;
+    const mk = (type, src) => { const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh); return sh; };
+    const prog = gl.createProgram();
+    gl.attachShader(prog, mk(gl.VERTEX_SHADER, 'attribute vec2 p; void main(){ gl_Position = vec4(p, 0.0, 1.0); }'));
+    gl.attachShader(prog, mk(gl.FRAGMENT_SHADER, fs));
+    gl.linkProgram(prog);
+    useGL = !!gl.getProgramParameter(prog, gl.LINK_STATUS);
+    if (useGL) {
+      gl.useProgram(prog);
+      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+      const loc = gl.getAttribLocation(prog, 'p');
+      gl.enableVertexAttribArray(loc);
+      gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+      for (const n of ['uRes', 'uT', 'uTop', 'uBot', 'uShaft', 'uMood', 'uShaftK', 'uLean', 'uGlow', 'uCam']) glU[n] = gl.getUniformLocation(prog, n);
+    } else console.error('Reefy: water shader failed', gl.getProgramInfoLog(prog));
+  }
+  document.documentElement.dataset.water = useGL ? 'webgl' : '2d';
+
+  function drawWater(t) {
+    const v = (c) => [c[0] / 255, c[1] / 255, c[2] / 255];
+    gl.viewport(0, 0, water.width, water.height);
+    gl.uniform2f(glU.uRes, water.width, water.height);
+    gl.uniform1f(glU.uT, t % 4000);
+    gl.uniform3fv(glU.uTop, v(scene.top));
+    gl.uniform3fv(glU.uBot, v(scene.bottom));
+    gl.uniform3fv(glU.uShaft, v(scene.shaftCol));
+    gl.uniform3fv(glU.uMood, v(P.col));
+    gl.uniform1f(glU.uShaftK, scene.shaft * (1 + 0.25 * mood.a - 0.2 * mood.f));
+    gl.uniform1f(glU.uLean, scene.lean);
+    gl.uniform1f(glU.uGlow, (0.05 + 0.1 * mood.a + 0.07 * mood.n) * (0.45 + 0.55 * scene.night) * (1 - 0.6 * mood.idle));
+    gl.uniform2f(glU.uCam, cam.x, cam.y);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  // ---------- bloom: a tiny copy of the scene, blurred and screened back on ----------
+  const bA = document.createElement('canvas');
+  const bctxA = bA.getContext('2d');
+  const bloomCanvas = $('bloom');
+  const bloomCtx = bloomCanvas.getContext('2d', { alpha: false });
+  function bloom() {
+    bctxA.globalCompositeOperation = 'copy';
+    bctxA.drawImage(canvas, 0, 0, bA.width, bA.height);
+    bloomCtx.fillStyle = '#000';
+    bloomCtx.fillRect(0, 0, bloomCanvas.width, bloomCanvas.height);
+    bloomCtx.drawImage(bA, 0, 0, bloomCanvas.width, bloomCanvas.height);
+  }
+
+  // ---------- play state ----------
+  const SAVE_KEY = 'fathom-mock-v4';
+  const sandbox = params.has('play');
+  const game = { light: 3, recorded: {}, planted: [], bank: 0, missed: 0, task: null, seed: (Math.random() * 1e9) | 0 };
+  if (!sandbox) { try { Object.assign(game, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch (err) { console.warn('Reefy: no saved progress', err); } }
+  const save = () => { if (sandbox) return; try { localStorage.setItem(SAVE_KEY, JSON.stringify(game)); } catch (err) { console.warn('Reefy: could not save', err); } };
+  const GOLD = [255, 214, 130];
+  let sparks = [], food = [], floaters = [], nextSparkAt = 0, hudMsgUntil = 0;
+
+  const CALM_TIPS = [
+    'Breathe with the ring: in as it grows, out as it shrinks.',
+    'Drop your shoulders. Unclench your jaw.',
+    'Look at something far away for twenty seconds.',
+    'Get a glass of water. The problem will still be here, and smaller.',
+    'Say out loud what you expected to happen.',
+  ];
+  const calm = { since: 0, start: 0, until: 0, next: 0, tip: 0 };
+  function updateCalm(t) {
+    if (mood.n > 0.45) { if (!calm.since) calm.since = t; } else calm.since = 0;
+    if (calm.since && t - calm.since > (DEMO ? 4 : 12) && t > calm.next && t > calm.until) {
+      calm.start = t;
+      calm.until = t + 40;
+      calm.next = t + (DEMO ? 70 : 900);
+      toast('Rough patch? ' + CALM_TIPS[(Math.random() * CALM_TIPS.length) | 0], 40000);
+    }
+  }
+  function drawCalm(t) {
+    if (t > calm.until) return;
+    const e = t - calm.start, fade = Math.min(1, e / 3, (calm.until - t) / 3);
+    const cyc = (e % 10) / 10;
+    const b = cyc < 0.4 ? cyc / 0.4 : 1 - (cyc - 0.4) / 0.6;
+    const r = M * (0.07 + 0.11 * b * b * (3 - 2 * b)), x = W / 2, y = H * 0.46;
+    ctx.globalCompositeOperation = 'lighter';
+    glow(ctx, x, y, r * 2.2, [150, 215, 255], 0.16 * fade);
+    ctx.strokeStyle = rgba([190, 230, 255], 0.5 * fade);
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, TAU);
+    ctx.stroke();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.font = 'italic 400 15px ui-serif, "New York", Georgia, serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = rgba([220, 240, 255], 0.85 * fade);
+    ctx.fillText(cyc < 0.4 ? 'breathe in' : 'breathe out', x, y + 5);
+  }
+
+  // ---------- mood ----------
+  const PRESETS = {
+    rest: { a: 0.15, n: 0.03, f: 0.1, idle: 0 },
+    type: { a: 0.95, n: 0.05, f: 0.25, idle: 0 },
+    focus: { a: 0.4, n: 0, f: 1, idle: 0 },
+    tense: { a: 0.75, n: 0.9, f: 0, idle: 0 },
+    away: { a: 0, n: 0, f: 0, idle: 1 },
+  };
+  let preset = null;
+  const mood = { a: 0.15, n: 0.03, f: 0.1, idle: 0 };
+  const P = { col: [100, 235, 212], accent: [140, 180, 255], hi: [200, 245, 235], energy: 1, gain: 1, turb: 8, drift: 0, ck: 1 };
+  const input = { keys: [], dels: [], revs: [], speed: 0, lastKey: 0, streak: 0, lastActivity: performance.now(), m: { x: 0, y: 0, t: 0, vx: 0, vy: 0, sp: 0 } };
+  const pointer = { x: 0, y: 0, last: -1e9 };
+
+  function liveTargets(now) {
+    const cut = (arr, ms) => { while (arr.length && arr[0] < now - ms) arr.shift(); return arr.length; };
+    const keyRate = cut(input.keys, 6000) / 6;
+    const dels = cut(input.dels, 4000);
+    const revs = cut(input.revs, 4000);
+    const typing = now - input.lastKey < 4000;
+    const f = typing ? clamp(0.8 * Math.min((now - input.streak) / 30000, 1) + 0.2 * clamp(keyRate / 5, 0, 1), 0, 1) : 0;
+    const idle = clamp((now - input.lastActivity - 8000) / 40000, 0, 1);
+    const a = clamp(0.1 + 0.62 * clamp(keyRate / 6, 0, 1) + 0.3 * clamp(input.speed / 900, 0, 1) - idle * 0.5, 0, 1);
+    const n = clamp(0.5 * clamp(dels / 6, 0, 1) + 0.4 * clamp(revs / 6, 0, 1) + 0.15 * clamp(input.speed / 1500, 0, 1) - 0.2 * f, 0, 1);
+    return { a, n, f, idle };
+  }
+
+  function updateMood(dt, now) {
+    input.speed *= Math.exp(-dt * 2);
+    const target = preset || liveTargets(now);
+    const k = clamp(dt * 0.8, 0, 1);
+    mood.a += (target.a - mood.a) * k;
+    mood.n += (target.n - mood.n) * k;
+    mood.f += (target.f - mood.f) * k;
+    mood.idle += (target.idle - mood.idle) * k;
+
+    let col = mix3([100, 235, 212], [175, 248, 255], mood.a * 0.8);
+    col = mix3(col, [92, 128, 255], mood.f * 0.85);
+    col = mix3(col, [236, 96, 196], mood.n * 0.9);
+    col = mix3(col, [60, 110, 135], mood.idle * 0.7);
+    P.col = col;
+    P.accent = mix3(col, [150, 160, 255], 0.7);
+    P.hi = mix3(col, WHITE, 0.55);
+    P.energy = (0.5 + 0.9 * mood.a + 0.3 * mood.n) * (1 - 0.45 * mood.f) * (1 - 0.5 * mood.idle) * (reduced ? 0.5 : 1) * CONFIG.speed;
+    P.gain = (0.55 + 0.75 * scene.night) * (0.65 + 0.85 * mood.a + 0.25 * mood.n) * (1 - 0.6 * mood.idle);
+    P.turb = (5 + 16 * mood.a + 60 * mood.n) * (1 - 0.75 * mood.f) * (reduced ? 0.4 : 1);
+    P.drift = 16 * mood.f;
+    P.ck = clamp(0.6 + 0.55 * scene.night, 0, 1.15) * (0.85 + 0.3 * mood.a) * (1 - 0.35 * mood.idle);
+    if (now / 1000 < calm.until) P.turb *= 0.35;
+  }
+
+  // ---------- sun ----------
+  const scene = { top: [3, 10, 20], bottom: [1, 3, 7], shaftCol: [180, 220, 255], shaft: 0, lean: 0, night: 1, elevation: 0, morning: false };
+  let hourOverride = null;
+
+  function solar(date, lat, lon) {
+    const rad = Math.PI / 180;
+    const start = Date.UTC(date.getUTCFullYear(), 0, 0);
+    const doy = (Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()) - start) / 86400000;
+    const hour = date.getUTCHours() + date.getUTCMinutes() / 60 + date.getUTCSeconds() / 3600;
+    const g = (TAU / 365) * (doy - 1 + (hour - 12) / 24);
+    const decl = 0.006918 - 0.399912 * Math.cos(g) + 0.070257 * Math.sin(g)
+      - 0.006758 * Math.cos(2 * g) + 0.000907 * Math.sin(2 * g)
+      - 0.002697 * Math.cos(3 * g) + 0.00148 * Math.sin(3 * g);
+    const eqtime = 229.18 * (0.000075 + 0.001868 * Math.cos(g) - 0.032077 * Math.sin(g)
+      - 0.014615 * Math.cos(2 * g) - 0.040849 * Math.sin(2 * g));
+    const hourAngle = ((hour * 60 + eqtime + 4 * lon) / 4 - 180) * rad;
+    const latR = lat * rad;
+    const cosZ = Math.sin(latR) * Math.sin(decl) + Math.cos(latR) * Math.cos(decl) * Math.cos(hourAngle);
+    const elevation = Math.asin(clamp(cosZ, -1, 1)) / rad;
+    const azimuth = Math.atan2(Math.sin(hourAngle), Math.cos(hourAngle) * Math.sin(latR) - Math.tan(decl) * Math.cos(latR));
+    return { elevation, azimuth };
+  }
+
+  function sceneDate() {
+    const d = new Date();
+    if (hourOverride !== null) d.setHours(Math.floor(hourOverride), Math.round((hourOverride % 1) * 60), 0, 0);
+    return d;
+  }
+
+  function updateScene() {
+    const d = sceneDate();
+    const sun = solar(d, CONFIG.lat, CONFIG.lon);
+    const dayness = smoothstep(-8, 16, sun.elevation);
+    const warmth = Math.exp(-Math.pow((sun.elevation - 2) / 8, 2));
+    scene.top = mix3(mix3([2, 7, 16], [14, 62, 92], dayness), [104, 54, 56], warmth * 0.5);
+    scene.bottom = mix3([0, 2, 6], [2, 12, 24], dayness);
+    scene.shaftCol = mix3([150, 200, 255], [255, 176, 116], warmth);
+    scene.shaft = clamp(dayness * 0.8 + warmth * 0.45, 0, 1) * smoothstep(-7, -1, sun.elevation);
+    scene.lean = clamp(Math.sin(sun.azimuth) * 0.6, -0.6, 0.6);
+    scene.night = 1 - dayness;
+    scene.elevation = sun.elevation;
+    scene.morning = Math.sin(sun.azimuth) < 0;
+    const phase = sun.elevation < -6 ? 'night' : sun.elevation < 7 ? (scene.morning ? 'dawn' : 'dusk') : 'day';
+    const hh = String(d.getHours()).padStart(2, '0'), mm = String(d.getMinutes()).padStart(2, '0');
+    $('timeLabel').textContent = `— ${hh}:${mm}, ${phase}, sun ${Math.round(sun.elevation)}°`;
+    if (hourOverride === null) $('hour').value = d.getHours() + d.getMinutes() / 60;
+  }
+
+  // ---------- particles ----------
+  function edgeBiasedX() {
+    const side = Math.random() < 0.5 ? -1 : 1;
+    return W / 2 + side * (W / 2) * Math.pow(Math.random(), 0.55);
+  }
+  function newSnow(initial) {
+    const z = Math.pow(Math.random(), 1.5);
+    const blur = Math.abs(z - 0.42);
+    return { x: rand(-40, W + 40), y: initial ? rand(0, H) : rand(-60, -10), z, blur, near: z > 0.42 && blur > 0.26, r: (0.6 + z * 1.6) * (1 + blur * blur * 26), vx: 0, vy: 5 + z * 15, alpha: (0.12 + z * 0.34) / (1 + blur * blur * 22) };
+  }
+  function newMicrobe(initial) {
+    return { x: edgeBiasedX(), y: initial ? rand(0, H) : H + rand(10, 60), vx: 0, vy: -2, r: rand(0.8, 2.4), base: rand(0.06, 0.4), glow: rand(0.1, 0.5), phase: rand(0, TAU), speed: rand(0.15, 0.5), kind: Math.random() < 0.22 ? 1 : 0 };
+  }
+  function seed() {
+    snow = []; microbes = []; rings = []; puffs = [];
+    const snowCount = Math.round(clamp((W * H) / 9000, 90, 260) * CONFIG.density);
+    for (let i = 0; i < snowCount; i++) snow.push(newSnow(true));
+    const microbeCount = Math.round(clamp((W * H) / 16000, 50, 150) * CONFIG.density);
+    for (let i = 0; i < microbeCount; i++) microbes.push(newMicrobe(true));
+  }
+
+  const F = [0, 0];
+  function flow(x, y, t) {
+    const a = Math.sin(x * 0.0017 + t * 0.05) * 1.6 + Math.cos(y * 0.0023 - t * 0.04) * 1.6 + Math.sin((x + y) * 0.0012 + t * 0.03);
+    F[0] = Math.cos(a) * P.turb + P.drift;
+    F[1] = Math.sin(a) * P.turb * 0.7;
+  }
+
+  function stir(p, R, force, dt) {
+    const dx = p.x - pointer.x, dy = p.y - pointer.y;
+    const d2 = dx * dx + dy * dy;
+    if (d2 >= R * R) return 0;
+    const d = Math.sqrt(d2) || 1;
+    const f = 1 - d / R;
+    p.vx += (dx / d) * f * force * dt;
+    p.vy += (dy / d) * f * force * 0.6 * dt;
+    return f;
+  }
+
+  function updateParticles(t, dt, now) {
+    const stirring = now - pointer.last < 2400;
+    const k = Math.min(1, dt * 1.2);
+    for (let i = 0; i < snow.length; i++) {
+      const p = snow[i];
+      const depth = 0.4 + p.z * 0.6;
+      flow(p.x, p.y, t);
+      p.vx += (F[0] * depth - p.vx) * k;
+      p.vy += ((5 + p.z * 15) * P.energy + F[1] * depth - p.vy) * k;
+      if (stirring) stir(p, 260, 300, dt);
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      if (p.y > H + 20) Object.assign(p, newSnow(false));
+      else if (p.y < -50) p.y = H + 10;
+      if (p.x < -30) p.x = W + 20; else if (p.x > W + 30) p.x = -20;
+    }
+    for (let i = 0; i < microbes.length; i++) {
+      const p = microbes[i];
+      flow(p.x, p.y, t);
+      p.vx += (F[0] + Math.sin(t * p.speed + p.phase) * 5 - p.vx) * k;
+      p.vy += (-2.6 * P.energy + F[1] + Math.cos(t * p.speed * 0.7 + p.phase) * 2.5 - p.vy) * k;
+      if (stirring) {
+        const f = stir(p, 220, 160, dt);
+        if (f) p.glow = Math.min(1, p.glow + f * dt * 2.8);
+      }
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.glow += (p.base - p.glow) * Math.min(1, dt * 0.35);
+      if (p.y < -30) { p.y = H + rand(10, 60); p.x = edgeBiasedX(); }
+      else if (p.y > H + 70) p.y = -20;
+      if (p.x < -30) p.x = W + 20; else if (p.x > W + 30) p.x = -20;
+    }
+    if (microbes.length && Math.random() < mood.a * dt * 4) microbes[(Math.random() * microbes.length) | 0].glow = 1;
+
+    for (let i = rings.length - 1; i >= 0; i--) {
+      const r = rings[i];
+      r.age += dt;
+      if (r.age > r.life) { rings.splice(i, 1); continue; }
+      const radius = 14 + r.age * r.speed;
+      for (let j = 0; j < microbes.length; j++) {
+        const m = microbes[j];
+        const d = Math.abs(Math.hypot(m.x - r.x, m.y - r.y) - radius);
+        if (d < 26) m.glow = Math.min(1, m.glow + (1 - d / 26) * 0.07);
+      }
+      for (let j = 0; j < creatures.length; j++) {
+        const c = creatures[j];
+        if (Math.abs(Math.hypot(c.x - r.x, c.y - r.y) - radius) < 30) c.excite = 1;
+      }
+    }
+    for (let i = puffs.length - 1; i >= 0; i--) {
+      puffs[i].age += dt;
+      if (puffs[i].age > puffs[i].life) puffs.splice(i, 1);
+    }
+  }
+
+  function spawnRing(x, y, slow) {
+    rings.push({ x, y, age: 0, life: slow ? 11 : 6.5, speed: slow ? 34 : 56, glow: slow ? 0.9 : 0.55 });
+  }
+
+  // ---------- creatures: the specs Fable writes ----------
+  const SPECIES = [
+    { id: 'moon', common: true, name: 'Moon Lantern', latin: 'Luminella vulgaris', note: 'The common one. Always somewhere at the edge of sight, going up. Takes the colour of the water it is in.', kind: 'bell', size: 0.036, cross: 70, colors: null, aspect: 0.72, lobes: 6, tentacles: 8, tLen: 2.1, arms: 2, pattern: 'veins', pulse: 0.2, thumb: 24, tx: 0.5, ty: 0.36 },
+    { id: 'veil', name: 'Veilmother', latin: 'Velamen nuptialis', note: 'Trails a veil many times her own length. Rises only when the water above has been still for a long while.', kind: 'bell', size: 0.1, cross: 62, colors: [[255, 140, 186], [255, 226, 236]], aspect: 0.8, lobes: 9, tentacles: 26, tLen: 4.6, arms: 4, pattern: 'rings', pulse: 0.12, thumb: 21, tx: 0.5, ty: 0.24 },
+    { id: 'halo', name: 'Halo Comb', latin: 'Aurorina pectinata', note: 'Makes no light of its own. Every colour is borrowed from above, combed, and handed back.', kind: 'comb', size: 0.085, cross: 66, colors: [[150, 215, 255], [225, 242, 255]], aspect: 0.5, rows: 7, tLen: 2.6, thumb: 36, tx: 0.5, ty: 0.3 },
+    { id: 'rosary', name: 'Glass Rosary', latin: 'Catena vitrea', note: 'Forty-odd animals that agreed, long ago, to be one. The light is how they keep count of each other.', kind: 'siphon', size: 0.011, cross: 56, colors: [[255, 196, 110], [120, 235, 255]], nodes: 44, spacing: 1.7, thumb: 2.7, tx: 0.9, ty: 0.5 },
+    { id: 'kite', name: 'Night Kite', latin: 'Milvus abyssi', note: 'Flies rather than swims. Its back carries a map of a sky it has never seen.', kind: 'ray', size: 0.27, cross: 38, colors: [[120, 160, 255], [236, 240, 255]], span: 0.66, spots: 26, thumb: 104, tx: 0.58, ty: 0.5 },
+    { id: 'patient', name: 'The Patient One', latin: 'Mora immensa', note: 'Too large to see. You only notice the lights go out, and then, a while later, come back on.', kind: 'leviathan', sizeW: 0.92, cross: 52, colors: [[110, 240, 220], [255, 236, 190]], lights: 60, thumb: 225, tx: 0.5, ty: 0.5 },
+    { id: 'choir', name: 'Ember Choir', latin: 'Chorus favillae', note: 'Nine bells, one pulse, passed around the circle like a rumour.', kind: 'bell', group: 9, size: 0.028, cross: 58, colors: [[255, 138, 78], [255, 216, 160]], aspect: 0.95, lobes: 5, tentacles: 5, tLen: 1.6, arms: 1, pattern: 'spots', pulse: 0.3, thumb: 9.5, tx: 0.5, ty: 0.42 },
+    { id: 'wheel', name: 'Thornwheel', latin: 'Rota spinosa', note: 'Turns once a minute, exactly. Nobody has worked out what it is winding.', kind: 'wheel', size: 0.085, cross: 76, colors: [[190, 140, 255], [150, 255, 215]], arms: 11, thumb: 50, tx: 0.5, ty: 0.5 },
+  ];
+  const COMMON = SPECIES[0];
+  const RARE = SPECIES.filter((s) => !s.common);
+  const ENTER = { bell: 1.3, comb: 1.1, siphon: 3, ray: 0.75, leviathan: 0.52, wheel: 1.25 };
+  const trail = (s) => ({ bell: (s.tLen || 2) + 0.6, comb: (s.tLen || 2.5) + 1.2, siphon: (s.nodes || 40) * (s.spacing || 1.5) + 4, ray: 1.8, leviathan: 0.56, wheel: 1.4 })[s.kind];
+  const sizeOf = (s) => (s.sizeW ? W * s.sizeW : M * s.size);
+  const groupOffset = (s, i, S) => (s.group ? [Math.cos((i / s.group) * TAU) * S * 3.4, Math.sin((i / s.group) * TAU) * S * 2.6] : [0, 0]);
+
+  // ---------- creatures: the renderer the page owns ----------
+  const DRAW = {
+    bell(g, c, t, k) {
+      const s = c.spec, S = c.size;
+      const c1 = s.colors ? s.colors[0] : P.col, c2 = s.colors ? s.colors[1] : P.hi;
+      const q = 0.5 + 0.5 * Math.sin(c.phase);
+      const w = 1 - 0.13 * q, h = (s.aspect || 0.75) * (1 + 0.15 * q);
+      g.rotate(c.tilt || 0);
+      g.scale(S, S);
+      const px = 1 / S;
+      g.globalCompositeOperation = 'lighter';
+      g.lineCap = 'round';
+      glow(g, 0, -h * 0.4, 2.7, c1, 0.17 * k);
+
+      const n = s.tentacles || 8, L = s.tLen || 2;
+      const tg = g.createLinearGradient(0, 0, 0, L);
+      tg.addColorStop(0, rgba(c1, 0.55 * k));
+      tg.addColorStop(1, rgba(c1, 0));
+      g.strokeStyle = tg;
+      g.lineWidth = Math.max(0.7 * px, 0.014);
+      g.beginPath();
+      for (let i = 0; i < n; i++) {
+        const u = n > 1 ? i / (n - 1) : 0.5;
+        const tx = (-0.86 + 1.72 * u) * w;
+        const len = L * (0.55 + 0.45 * hash(c.seed + i)) * (0.93 + 0.07 * q);
+        g.moveTo(tx, 0);
+        for (let j = 1; j <= 10; j++) {
+          const v = j / 10;
+          g.lineTo(tx * (1 - 0.25 * v) + Math.sin(t * 0.7 - v * 3.2 + i * 1.7 + c.seed) * 0.15 * v * (1 + L * 0.14), v * len);
+        }
+      }
+      g.stroke();
+
+      const arms = s.arms || 0;
+      g.lineWidth = 0.075;
+      g.strokeStyle = rgba(c2, 0.2 * k);
+      g.beginPath();
+      for (let a = 0; a < arms; a++) {
+        const ax = arms > 1 ? (-0.3 + 0.6 * (a / (arms - 1))) * w : 0;
+        g.moveTo(ax, -h * 0.2);
+        for (let j = 1; j <= 8; j++) {
+          const v = j / 8;
+          g.lineTo(ax + Math.sin(t * 0.5 - v * 5 + a * 2.1 + c.seed) * 0.13 * v, -h * 0.2 + v * L * 0.5);
+        }
+      }
+      g.stroke();
+
+      g.beginPath();
+      g.moveTo(-w, 0);
+      g.bezierCurveTo(-w * 1.02, -h * 1.5, w * 1.02, -h * 1.5, w, 0);
+      const lobes = s.lobes || 6;
+      for (let i = 0; i < lobes; i++) {
+        const x0 = w - (2 * w * i) / lobes, x1 = w - (2 * w * (i + 1)) / lobes;
+        g.quadraticCurveTo((x0 + x1) / 2, 0.16 * (0.6 + 0.4 * q), x1, 0);
+      }
+      g.closePath();
+      const bg = g.createRadialGradient(0, -h * 0.8, 0.04, 0, -h * 0.5, 1.25);
+      bg.addColorStop(0, rgba(c2, 0.6 * k));
+      bg.addColorStop(0.5, rgba(c1, 0.27 * k));
+      bg.addColorStop(1, rgba(c1, 0.05 * k));
+      g.fillStyle = bg;
+      g.fill();
+      g.strokeStyle = rgba(c2, 0.6 * k);
+      g.lineWidth = Math.max(0.8 * px, 0.016);
+      g.stroke();
+      g.beginPath();
+      g.moveTo(-w * 0.7, -0.02);
+      g.bezierCurveTo(-w * 0.72, -h * 1.02, w * 0.72, -h * 1.02, w * 0.7, -0.02);
+      g.quadraticCurveTo(0, 0.14 * q, -w * 0.7, -0.02);
+      g.fillStyle = rgba(c1, 0.16 * k);
+      g.fill();
+      g.strokeStyle = rgba(c2, 0.22 * k);
+      g.stroke();
+      glow(g, -w * 0.36, -h * 0.84, 0.3, c2, 0.3 * k);
+
+      if (s.pattern === 'rings') {
+        g.strokeStyle = rgba(c2, 0.6 * k);
+        g.lineWidth = 0.028;
+        for (let i = 0; i < 4; i++) {
+          g.beginPath();
+          g.ellipse((i - 1.5) * 0.3 * w, -h * 0.55, 0.12, 0.09 + 0.02 * q, 0, 0, TAU);
+          g.stroke();
+        }
+      } else if (s.pattern === 'veins') {
+        g.strokeStyle = rgba(c2, 0.2 * k);
+        g.lineWidth = Math.max(0.6 * px, 0.012);
+        g.beginPath();
+        for (let i = 1; i < lobes; i++) {
+          const x = w - (2 * w * i) / lobes;
+          g.moveTo(0, -h * 1.08);
+          g.quadraticCurveTo(x * 0.9, -h * 0.9, x, 0);
+        }
+        g.stroke();
+      } else {
+        for (let i = 0; i < 12; i++) {
+          const sx = (hash(c.seed + i * 3.3) - 0.5) * 1.3 * w;
+          const sy = -h * (0.15 + 0.75 * hash(c.seed + i * 7.1)) * (1 - Math.abs(sx / w) * 0.6);
+          glow(g, sx, sy, 0.1, c2, (0.3 + 0.7 * Math.pow(Math.sin(t * 0.9 + i * 2.2), 2)) * k);
+        }
+      }
+      for (let i = 0; i <= lobes; i++) {
+        const x = w - (2 * w * i) / lobes;
+        glow(g, x, 0, 0.11, c2, (0.2 + 0.8 * Math.max(0, Math.sin(t * 1.8 - i * 0.8 + c.seed))) * k);
+      }
+    },
+
+    comb(g, c, t, k) {
+      const s = c.spec, S = c.size, c1 = s.colors[0], c2 = s.colors[1], rx = s.aspect || 0.5;
+      g.rotate(c.rot);
+      g.scale(S, S);
+      const px = 1 / S;
+      g.globalCompositeOperation = 'lighter';
+      g.lineCap = 'round';
+      glow(g, 0, 0, 2.1, c1, 0.12 * k);
+
+      const L = s.tLen || 2.5;
+      g.strokeStyle = rgba(c1, 0.28 * k);
+      g.lineWidth = Math.max(0.6 * px, 0.012);
+      g.beginPath();
+      for (let side = -1; side <= 1; side += 2) {
+        let lx = side * rx * 0.35, ly = 0.85;
+        g.moveTo(lx, ly);
+        for (let j = 1; j <= 14; j++) {
+          const v = j / 14;
+          const x = side * rx * (0.35 + 0.5 * v) + Math.sin(t * 0.6 - v * 4 + side) * 0.22 * v;
+          const y = 0.85 + v * L;
+          g.lineTo(x, y);
+          if (j % 2 === 0) { g.lineTo(x + side * 0.16, y + 0.2); g.moveTo(x, y); }
+          lx = x; ly = y;
+        }
+      }
+      g.stroke();
+
+      g.beginPath();
+      g.ellipse(0, 0, rx, 1, 0, 0, TAU);
+      const bg = g.createRadialGradient(0, -0.2, 0.05, 0, 0, 1);
+      bg.addColorStop(0, rgba(c2, 0.2 * k));
+      bg.addColorStop(1, rgba(c1, 0.04 * k));
+      g.fillStyle = bg;
+      g.fill();
+      g.strokeStyle = rgba(c2, 0.42 * k);
+      g.lineWidth = Math.max(0.8 * px, 0.014);
+      g.stroke();
+
+      const rows = s.rows || 6;
+      for (let r = 0; r < rows; r++) {
+        const th = ((-72 + (144 * r) / (rows - 1)) * Math.PI) / 180;
+        const xr = rx * Math.sin(th), face = 0.35 + 0.65 * Math.cos(th);
+        for (let j = 0; j < 20; j++) {
+          const u = -0.9 + (1.8 * j) / 19;
+          const x = xr * Math.sqrt(1 - u * u);
+          const wave = Math.max(0, Math.sin(u * 7 - t * 3.2 + r * 0.9));
+          const hue = (((u * 160 + t * 90 + r * 35) % 360) + 360) % 360;
+          g.fillStyle = `hsla(${hue | 0},100%,66%,${clamp((0.08 + 0.85 * wave) * k * face, 0, 1).toFixed(3)})`;
+          g.fillRect(x - 0.04 * face, u - 0.014, 0.08 * face, 0.028);
+        }
+      }
+      glow(g, 0, -0.86, 0.16, c2, 0.7 * k);
+    },
+
+    siphon(g, c, t, k) {
+      const s = c.spec, S = c.size, c1 = s.colors[0], c2 = s.colors[1], n = s.nodes || 40, sp = s.spacing || 1.5;
+      g.rotate(c.rot);
+      g.scale(S, S);
+      g.globalCompositeOperation = 'lighter';
+      g.lineCap = 'round';
+      const xs = [], ys = [];
+      for (let i = 0; i < n; i++) {
+        const v = i / n;
+        xs.push(-i * sp);
+        ys.push(Math.sin(t * 0.9 - i * 0.33 + c.seed) * sp * 2.2 * Math.pow(v, 0.8) + Math.sin(t * 0.37 - i * 0.11) * sp * 3 * v);
+      }
+      g.strokeStyle = rgba(c1, 0.24 * k);
+      g.lineWidth = 0.2;
+      g.beginPath();
+      g.moveTo(xs[0], ys[0]);
+      for (let i = 1; i < n; i++) g.lineTo(xs[i], ys[i]);
+      g.stroke();
+      g.strokeStyle = rgba(c2, 0.15 * k);
+      g.lineWidth = 0.1;
+      g.beginPath();
+      for (let i = 2; i < n; i += 2) {
+        const side = i % 4 === 0 ? 1 : -1, len = 2.5 + 4 * hash(c.seed + i);
+        g.moveTo(xs[i], ys[i]);
+        g.quadraticCurveTo(xs[i] - 1.2, ys[i] + side * len * 0.6, xs[i] - 2.8 + Math.sin(t * 0.8 + i) * 0.6, ys[i] + side * len);
+      }
+      g.stroke();
+      for (let i = n - 1; i >= 0; i--) {
+        const v = i / n;
+        const b = 0.3 + 0.7 * Math.pow(Math.max(0, Math.sin(t * 1.5 - i * 0.42)), 2);
+        const r = (1.5 - 0.9 * v) * (i === 0 ? 2.4 : 1);
+        const col = i % 3 === 0 ? c2 : c1;
+        glow(g, xs[i], ys[i], r * 2.3, col, b * k);
+        g.globalAlpha = clamp(b * k, 0, 1);
+        g.fillStyle = rgba(mix3(col, WHITE, 0.65), 1);
+        g.beginPath();
+        g.arc(xs[i], ys[i], r * 0.24, 0, TAU);
+        g.fill();
+        g.globalAlpha = 1;
+      }
+    },
+
+    ray(g, c, t, k) {
+      const s = c.spec, S = c.size, c1 = s.colors[0], c2 = s.colors[1];
+      const span = (s.span || 0.62) * (0.84 + 0.16 * Math.cos(c.phase));
+      g.rotate(c.rot + Math.sin(c.phase) * 0.03);
+      g.scale(S, S);
+      const px = 1 / S;
+      g.lineCap = 'round';
+      g.globalCompositeOperation = 'lighter';
+      glow(g, 0, 0, 1.3, c1, 0.1 * k);
+      g.strokeStyle = rgba(c1, 0.4 * k);
+      g.lineWidth = Math.max(0.8 * px, 0.008);
+      g.beginPath();
+      g.moveTo(-0.48, 0);
+      for (let j = 1; j <= 14; j++) {
+        const v = j / 14;
+        g.lineTo(-0.48 - v * 1.15, Math.sin(t * 1.1 - v * 6 + c.seed) * 0.09 * v);
+      }
+      g.stroke();
+
+      g.beginPath();
+      g.moveTo(0.5, 0);
+      g.bezierCurveTo(0.42, -0.1, 0.22, -span * 0.95, -0.08, -span);
+      g.bezierCurveTo(-0.16, -span * 0.55, -0.34, -0.1, -0.5, 0);
+      g.bezierCurveTo(-0.34, 0.1, -0.16, span * 0.55, -0.08, span);
+      g.bezierCurveTo(0.22, span * 0.95, 0.42, 0.1, 0.5, 0);
+      g.closePath();
+      g.globalCompositeOperation = 'source-over';
+      g.fillStyle = 'rgba(1,4,11,0.9)';
+      g.fill();
+      g.globalCompositeOperation = 'lighter';
+      const bg = g.createRadialGradient(0.1, 0, 0.02, 0, 0, 0.7);
+      bg.addColorStop(0, rgba(c1, 0.2 * k));
+      bg.addColorStop(1, rgba(c1, 0.03 * k));
+      g.fillStyle = bg;
+      g.fill();
+      g.strokeStyle = rgba(c1, 0.65 * k);
+      g.lineWidth = Math.max(1 * px, 0.007);
+      g.stroke();
+
+      const n = s.spots || 22, sx = [], sy = [];
+      for (let i = 0; i < n; i++) {
+        const x = (hash(c.seed + i * 3.1) - 0.5) * 0.78;
+        const maxY = (x > -0.08 ? (0.5 - x) / 0.58 : (x + 0.5) / 0.42) * span * 0.72;
+        sx.push(x);
+        sy.push((hash(c.seed + i * 7.7) - 0.5) * 2 * maxY);
+      }
+      g.strokeStyle = rgba(c2, 0.14 * k);
+      g.lineWidth = Math.max(0.5 * px, 0.003);
+      g.beginPath();
+      for (let i = 0; i < Math.min(n - 1, 11); i++) { g.moveTo(sx[i], sy[i]); g.lineTo(sx[i + 1], sy[i + 1]); }
+      g.stroke();
+      for (let i = 0; i < n; i++) {
+        const tw = 0.35 + 0.65 * Math.pow(Math.sin(t * 0.8 + i * 1.9), 2);
+        glow(g, sx[i], sy[i], 0.03 + 0.03 * hash(c.seed + i), i % 4 === 0 ? c1 : c2, tw * k);
+      }
+      glow(g, 0.45, -0.06, 0.035, c2, 0.8 * k);
+      glow(g, 0.45, 0.06, 0.035, c2, 0.8 * k);
+    },
+
+    leviathan(g, c, t, k) {
+      const s = c.spec, S = c.size, c1 = s.colors[0], c2 = s.colors[1];
+      g.scale((c.dir || 1) * S, S);
+      g.rotate(Math.sin(t * 0.12 + c.seed) * 0.015);
+      const px = 1 / S, fl = Math.sin(t * 0.5 + c.seed) * 0.012;
+      g.globalCompositeOperation = 'source-over';
+      g.fillStyle = 'rgba(0,1,4,0.94)';
+      g.beginPath();
+      g.moveTo(0.22, 0.06); g.lineTo(0.09, 0.175); g.lineTo(0.12, 0.07);
+      g.closePath();
+      g.fill();
+      g.beginPath();
+      g.moveTo(0.5, 0.005);
+      g.bezierCurveTo(0.47, -0.07, 0.3, -0.105, 0.1, -0.1);
+      g.bezierCurveTo(-0.12, -0.095, -0.3, -0.05, -0.43, -0.012);
+      g.lineTo(-0.5, -0.075 + fl);
+      g.quadraticCurveTo(-0.472, fl, -0.5, 0.075 + fl);
+      g.lineTo(-0.43, 0.014);
+      g.bezierCurveTo(-0.28, 0.05, -0.1, 0.085, 0.12, 0.08);
+      g.bezierCurveTo(0.32, 0.075, 0.47, 0.05, 0.5, 0.005);
+      g.closePath();
+      g.fill();
+
+      g.globalCompositeOperation = 'lighter';
+      g.strokeStyle = rgba(c1, 0.2 * k);
+      g.lineWidth = Math.max(1 * px, 0.0016);
+      g.beginPath();
+      g.moveTo(0.5, 0.005);
+      g.bezierCurveTo(0.47, -0.07, 0.3, -0.105, 0.1, -0.1);
+      g.bezierCurveTo(-0.12, -0.095, -0.3, -0.05, -0.43, -0.012);
+      g.stroke();
+
+      const N = s.lights || 60;
+      for (let row = -1; row <= 1; row++) {
+        for (let i = 0; i < N; i++) {
+          const u = i / (N - 1);
+          const prof = 0.09 * Math.pow(Math.sin(Math.PI * clamp(u * 0.93 + 0.04, 0, 1)), 0.7);
+          const wave = Math.pow(Math.max(0, Math.sin(u * 9 - t * 0.9 + row * 0.8)), 3);
+          glow(g, 0.46 - u * 0.86, row * prof * 0.55 - 0.008, 0.0055 + 0.005 * wave, row === 0 ? c2 : c1, (0.1 + 0.9 * wave) * k);
+        }
+      }
+      for (let i = 0; i < 20; i++) {
+        const tw = 0.3 + 0.7 * Math.pow(Math.sin(t * 0.6 + i * 2.4), 2);
+        glow(g, 0.27 + 0.2 * hash(c.seed + i * 1.7), (hash(c.seed + i * 5.3) - 0.5) * 0.11, 0.004 + 0.004 * hash(i), c2, tw * 0.8 * k);
+      }
+      glow(g, 0.405, -0.014, 0.013, c2, 0.95 * k);
+    },
+
+    wheel(g, c, t, k) {
+      const s = c.spec, S = c.size, c1 = s.colors[0], c2 = s.colors[1], n = s.arms || 9;
+      g.rotate(c.rot);
+      g.scale(S, S);
+      const px = 1 / S;
+      g.globalCompositeOperation = 'lighter';
+      g.lineCap = 'round';
+      glow(g, 0, 0, 1.9, c1, 0.14 * k);
+      glow(g, 0, 0, 0.4, c2, 0.85 * k);
+      for (let i = 0; i < n; i++) {
+        const a = (i * TAU) / n, bend = Math.sin(t * 0.6 + i * 1.3) * 0.25;
+        const tx = Math.cos(a + bend * 0.5), ty = Math.sin(a + bend * 0.5);
+        g.strokeStyle = rgba(c1, 0.55 * k);
+        g.lineWidth = Math.max(0.9 * px, 0.016);
+        g.beginPath();
+        g.moveTo(Math.cos(a) * 0.14, Math.sin(a) * 0.14);
+        g.quadraticCurveTo(Math.cos(a - 0.5 + bend) * 0.58, Math.sin(a - 0.5 + bend) * 0.58, tx, ty);
+        g.stroke();
+        const a2 = a + Math.PI / n;
+        g.strokeStyle = rgba(c2, 0.26 * k);
+        g.lineWidth = Math.max(0.6 * px, 0.01);
+        g.beginPath();
+        g.moveTo(Math.cos(a2) * 0.16, Math.sin(a2) * 0.16);
+        g.lineTo(Math.cos(a2) * 0.46, Math.sin(a2) * 0.46);
+        g.stroke();
+        glow(g, tx, ty, 0.12, c2, (0.25 + 0.75 * Math.max(0, Math.sin(t * 1.4 - a * 2))) * k);
+      }
+      g.strokeStyle = rgba(c2, 0.45 * k);
+      g.lineWidth = Math.max(0.8 * px, 0.014);
+      g.beginPath();
+      g.arc(0, 0, 0.23, 0, TAU);
+      g.stroke();
+      g.fillStyle = rgba(c1, 0.3 * k);
+      for (let j = 0; j < 40; j++) {
+        const a = (j * TAU) / 40 - c.rot * 2.5;
+        g.fillRect(Math.cos(a) * 1.16 - 0.008, Math.sin(a) * 1.16 - 0.008, 0.016, 0.016);
+      }
+    },
+  };
+
+  function drawCreature(g, c, t, k) {
+    g.save();
+    g.translate(c.x, c.y);
+    DRAW[c.spec.kind](g, c, t, k * (1 + c.excite * 0.7));
+    g.restore();
+    g.globalAlpha = 1;
+    g.globalCompositeOperation = 'source-over';
+  }
+
+  function makeInstance(spec, over) {
+    return Object.assign({ spec, x: 0, y: 0, size: sizeOf(spec), phase: rand(0, TAU), seed: rand(0, 100), rot: 0, dir: 1, heading: 0, vx: 0, tilt: 0, excite: 0, rare: !spec.common }, over);
+  }
+
+  function spawnCommon(initial) {
+    const c = makeInstance(COMMON, { size: M * rand(0.02, 0.048) });
+    c.x = edgeBiasedX();
+    c.y = initial ? rand(0.1, 1) * H : H + c.size * 1.4;
+    c.vx = rand(-3, 3);
+    return c;
+  }
+
+  function summon(spec, centered) {
+    const S = sizeOf(spec);
+    const count = spec.group || 1;
+    const dir = Math.random() < 0.5 ? 1 : -1;
+    let x, y, heading = 0;
+    if (spec.kind === 'bell') {
+      x = W * rand(0.25, 0.75);
+      y = H + S * (ENTER.bell + (spec.group ? 3 : 0));
+    } else {
+      x = dir > 0 ? -ENTER[spec.kind] * S : W + ENTER[spec.kind] * S;
+      y = spec.kind === 'leviathan' ? H * rand(0.5, 0.64) : H * rand(0.28, 0.68);
+      heading = (dir > 0 ? 0 : Math.PI) + (spec.kind === 'leviathan' ? 0 : rand(-0.14, 0.14));
+    }
+    if (centered) { x = W / 2; y = spec.kind === 'bell' ? H * 0.34 : H / 2; }
+    const seedBase = rand(0, 100);
+    for (let i = 0; i < count; i++) {
+      const o = groupOffset(spec, i, S);
+      creatures.push(makeInstance(spec, { x: x + o[0], y: y + o[1], size: S, dir, heading, rot: heading, phase: spec.group ? (i / count) * TAU : rand(0, TAU), seed: seedBase + i * 13, lead: i === 0 }));
+    }
+    if (spec.kind === 'leviathan') SFX.deep();
+    setTimeout(() => showNote(spec), centered ? 0 : 2600);
+  }
+
+  function updateCreatures(t, dt) {
+    for (let i = creatures.length - 1; i >= 0; i--) {
+      const c = creatures[i], s = c.spec, S = c.size;
+      c.excite *= Math.exp(-dt * 0.8);
+      if (c.rare && !c.spooked && s.kind !== 'leviathan' && (DEMO || document.hasFocus()) && lampK > 0.6 && input.speed > 900 && Math.hypot(c.x - pointer.x, c.y - pointer.y) < Math.max(170, c.size * 2)) {
+        c.spooked = 1; c.excite = 1;
+        SFX.bolt();
+        toast('Too fast. It bolted.');
+      }
+      const v = ((s.kind === 'bell' ? H : W) / s.cross) * CONFIG.speed * (reduced ? 0.6 : 1) * (c.spooked ? 5 : 1);
+      if (s.kind === 'bell') {
+        c.phase += dt * s.pulse * TAU;
+        const pulse = 0.5 + 0.5 * Math.sin(c.phase - 1.2);
+        c.y -= v * (0.45 + 1.1 * pulse) * dt;
+        const dx = s.group ? 0 : c.vx + Math.sin(t * 0.06 + c.seed) * 6;
+        c.x += dx * dt;
+        c.tilt = clamp(dx / 40, -0.25, 0.25);
+      } else {
+        c.phase += dt * TAU * 0.16;
+        c.x += Math.cos(c.heading) * v * dt;
+        c.y += (Math.sin(c.heading) * v + Math.sin(t * 0.2 + c.seed) * 4) * dt;
+        if (s.kind === 'wheel') c.rot += (dt * TAU) / 60;
+        else if (s.kind === 'comb') c.rot = c.heading + Math.PI / 2 + Math.sin(t * 0.1 + c.seed) * 0.2;
+        else c.rot = c.heading + Math.sin(t * 0.15 + c.seed) * 0.05;
+      }
+      const ext = trail(s) * S + (s.group ? S * 4 : 0) + 20;
+      if (c.x < -ext || c.x > W + ext || c.y < -ext || c.y > H + ext) {
+        if (s.common) creatures[i] = spawnCommon(false);
+        else {
+          if (c.lead && !game.recorded[s.id] && !document.hasFocus()) { game.missed++; save(); }
+          creatures.splice(i, 1);
+          if (!creatures.some((o) => o.rare)) nextRareAt = t + (DEMO ? rand(9, 16) : rand(3 * 3600, 8 * 3600));
+        }
+      }
+    }
+    if (t > nextRareAt && !creatures.some((o) => o.rare)) {
+      nextRareAt = Infinity;
+      summon(nextSpecies(), false);
+    }
+  }
+
+  let queue = [], nextRareAt = 0;
+  let lastSpecies = null;
+  function nextSpecies() {
+    if (queue.length) return (lastSpecies = queue.pop());
+    const counts = {};
+    for (const p of game.planted) counts[p.ci] = (counts[p.ci] || 0) + 1;
+    let total = 0;
+    const w = RARE.map((sp) => { const k = sp === lastSpecies ? 0.05 : 1 + 1.5 * (counts[affinity(sp)] || 0); total += k; return k; });
+    let r = Math.random() * total;
+    for (let i = 0; i < RARE.length; i++) { r -= w[i]; if (r <= 0) return (lastSpecies = RARE[i]); }
+    return (lastSpecies = RARE[0]);
+  }
+
+  // ---------- field note ----------
+  let noteTimer = 0;
+  function showNote(spec) {
+    const known = !!game.recorded[spec.id];
+    const when = new Date().toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    $('noteWhen').textContent = (known ? 'Recorded · ' : 'Unrecorded species · ') + when;
+    $('noteName').textContent = known ? spec.name : '? ? ?';
+    $('noteLatin').textContent = known ? spec.latin + ' · imagined by Fable 5.2' : 'Click it before it leaves';
+    $('noteText').textContent = known ? spec.note : '';
+    $('note').classList.add('on');
+    clearTimeout(noteTimer);
+    noteTimer = setTimeout(() => $('note').classList.remove('on'), 14000);
+  }
+
+  // ---------- drawing ----------
+  function drawBackground2D(t) {
+    const grad = ctx.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0, rgba(scene.top, 1));
+    grad.addColorStop(0.45, rgba(mix3(scene.top, scene.bottom, 0.75), 1));
+    grad.addColorStop(1, rgba(scene.bottom, 1));
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.globalCompositeOperation = 'lighter';
+    const ga = (0.05 + 0.1 * mood.a + 0.07 * mood.n) * (0.45 + 0.55 * scene.night) * (1 - 0.6 * mood.idle);
+    const cx = W * (0.5 + 0.12 * Math.sin(t * 0.03)), cy = H * 1.08, r = Math.max(W, H) * 0.85;
+    const g2 = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+    g2.addColorStop(0, rgba(P.col, ga));
+    g2.addColorStop(0.5, rgba(P.col, ga * 0.35));
+    g2.addColorStop(1, rgba(P.col, 0));
+    ctx.fillStyle = g2;
+    ctx.fillRect(0, 0, W, H);
+    if (scene.shaft > 0.01) {
+      const glowTop = ctx.createRadialGradient(W * 0.5, -H * 0.15, 0, W * 0.5, -H * 0.15, H * 0.95);
+      glowTop.addColorStop(0, rgba(scene.shaftCol, 0.13 * scene.shaft));
+      glowTop.addColorStop(0.4, rgba(scene.shaftCol, 0.04 * scene.shaft));
+      glowTop.addColorStop(1, rgba(scene.shaftCol, 0));
+      ctx.fillStyle = glowTop;
+      ctx.fillRect(0, 0, W, H);
+    }
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  const shafts = [];
+  for (let i = 0; i < 7; i++) shafts.push({ x: rand(-0.08, 1.08), w: rand(0.035, 0.12), lean: rand(-0.07, 0.07), speed: rand(0.03, 0.1), phase: rand(0, TAU), alpha: rand(0.45, 1) });
+
+  function drawShafts(t) {
+    sctx.setTransform(1, 0, 0, 1, 0, 0);
+    sctx.clearRect(0, 0, shaftCanvas.width, shaftCanvas.height);
+    sctx.setTransform(0.5, 0, 0, 0.5, 0, 0);
+    sctx.globalCompositeOperation = 'lighter';
+    const intensity = scene.shaft * (1 + 0.25 * mood.a - 0.2 * mood.f);
+    for (let i = 0; i < shafts.length; i++) {
+      const s = shafts[i];
+      const flicker = 0.62 + 0.38 * Math.sin(t * 0.17 + s.phase + Math.sin(t * 0.05 + s.phase) * 1.5);
+      const a = intensity * s.alpha * flicker * 0.16;
+      if (a < 0.002) continue;
+      const topX = s.x * W + Math.sin(t * s.speed + s.phase) * W * 0.02;
+      const botX = topX + (s.lean + scene.lean) * H * 0.85;
+      const topW = s.w * W * 0.22, botW = s.w * W;
+      const grad = sctx.createLinearGradient(0, 0, 0, H * 0.95);
+      grad.addColorStop(0, rgba(scene.shaftCol, a));
+      grad.addColorStop(0.45, rgba(scene.shaftCol, a * 0.45));
+      grad.addColorStop(1, rgba(scene.shaftCol, 0));
+      sctx.fillStyle = grad;
+      sctx.beginPath();
+      sctx.moveTo(topX - topW, -H * 0.05);
+      sctx.lineTo(topX + topW, -H * 0.05);
+      sctx.lineTo(botX + botW, H * 0.95);
+      sctx.lineTo(botX - botW, H * 0.95);
+      sctx.closePath();
+      sctx.fill();
+    }
+  }
+
+  function drawParticles(t, pass) {
+    ctx.globalCompositeOperation = 'lighter';
+    const snowGain = 0.38 + 0.8 * (1 - scene.night);
+    const white = sprite(WHITE);
+    for (let i = 0; i < snow.length; i++) {
+      const p = snow[i];
+      if ((pass === 1) !== p.near) continue;
+      const x = p.x - cam.x * (8 + p.z * 60), y = p.y - cam.y * (3 + p.z * 16);
+      let a = p.alpha * snowGain;
+      if (lampK > 0) {
+        const d = Math.hypot(x - pointer.x, y - pointer.y);
+        if (d < 240) a *= 1 + lampK * (1 - d / 240) * 3.5;
+      }
+      ctx.globalAlpha = Math.min(1, a);
+      if (p.near) ctx.drawImage(bokeh, x - p.r, y - p.r, p.r * 2, p.r * 2);
+      else { const s = p.r * 3.2; ctx.drawImage(white, x - s, y - s, s * 2, s * 2); }
+    }
+    if (pass === 0) {
+      const main = sprite(P.col), accent = sprite(P.accent);
+      const sync = 0.55 + 0.45 * Math.sin(t * 0.6);
+      const rate = 0.9 + 7 * mood.n;
+      const ox = -cam.x * 30, oy = -cam.y * 9;
+      for (let i = 0; i < microbes.length; i++) {
+        const p = microbes[i];
+        const glimmer = lerp(0.7 + 0.3 * Math.sin(t * rate + p.phase), sync, mood.f);
+        const s = p.r * (5 + p.glow * 7);
+        ctx.globalAlpha = Math.min(1, (0.08 + p.glow * 0.92) * glimmer * P.gain);
+        ctx.drawImage(p.kind ? accent : main, p.x + ox - s, p.y + oy - s, s * 2, s * 2);
+      }
+    }
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  function drawRings() {
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < rings.length; i++) {
+      const r = rings[i];
+      const k = 1 - r.age / r.life;
+      const radius = 14 + r.age * r.speed, band = 22 + r.age * 1.6;
+      const g = ctx.createRadialGradient(r.x, r.y, Math.max(0, radius - band), r.x, r.y, radius + band);
+      g.addColorStop(0, rgba(P.col, 0));
+      g.addColorStop(0.5, rgba(P.col, 0.2 * k * r.glow));
+      g.addColorStop(1, rgba(P.col, 0));
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, radius + band, 0, TAU);
+      ctx.fill();
+    }
+    for (let i = 0; i < puffs.length; i++) {
+      const p = puffs[i];
+      glow(ctx, p.x, p.y, p.r, p.flash ? WHITE : P.col, (p.flash ? 0.5 : 0.22) * Math.sin(Math.PI * (p.age / p.life)));
+    }
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  // ---------- terrain and what grows on it ----------
+  const LAYERS = [
+    { depth: 0.25, base: 0.075, rise: 0.11, amp: 26 },
+    { depth: 0.55, base: 0.035, rise: 0.19, amp: 40 },
+    { depth: 1, base: -0.03, rise: 0.27, amp: 54 },
+  ];
+  const FLORA_COLS = [null, null, [255, 170, 90], [170, 130, 255], [255, 110, 160], [140, 255, 190]];
+  const FLORA_KINDS = ['pen', 'pen', 'whip', 'fan', 'pod'];
+
+  function mulberry(a) {
+    return () => {
+      a = (a + 0x6d2b79f5) | 0;
+      let v = Math.imul(a ^ (a >>> 15), 1 | a);
+      v = (v + Math.imul(v ^ (v >>> 7), 61 | v)) ^ v;
+      return ((v ^ (v >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  const livePlant = (p, n, ext) => ({ i: Math.round(p.u * (n - 1)), kind: p.kind, h: p.h, n: p.n, phase: p.phase, seed: p.seed, col: FLORA_COLS[p.ci], ext, excite: 0 });
+
+  function buildTerrain() {
+    ridges = LAYERS.map((L, li) => {
+      const R = mulberry(game.seed + li * 7919);
+      const pad = 120, step = 8, n = Math.ceil((W + pad * 2) / step) + 1, sd = R() * 1000, hs = [];
+      for (let i = 0; i < n; i++) {
+        const x = -pad + i * step, e = Math.pow(Math.abs(x / W - 0.5) * 2, 1.7);
+        let y = H * (L.base + L.rise * e);
+        y += (Math.sin(x * 0.004 + sd) + 0.5 * Math.sin(x * 0.011 + sd * 2.1) + 0.25 * Math.sin(x * 0.031 + sd * 3.7)) * L.amp * 0.5;
+        y += (hash(i * 0.37 + sd) - 0.5) * L.amp * 0.16;
+        hs.push(Math.max(-20, y));
+      }
+      const plants = [];
+      if (li > 0) {
+        const count = Math.round((W / 1400) * (li === 1 ? 10 : 7) * CONFIG.density);
+        for (let k = 0; k < count; k++) {
+          const u = R() < 0.5 ? 0.03 + R() * 0.35 : 0.62 + R() * 0.35;
+          const p = { u, kind: FLORA_KINDS[(R() * FLORA_KINDS.length) | 0], h: (0.6 + R() * 0.7) * (li === 2 ? 1.3 : 0.8), n: 4 + ((R() * 6) | 0), ci: (R() * FLORA_COLS.length) | 0, phase: R() * TAU, seed: R() * 100 };
+          if (hs[Math.round(u * (n - 1))] >= 14) plants.push(livePlant(p, n, 1));
+        }
+        for (const p of game.planted) if (p.li === li) plants.push(livePlant(p, n, 1));
+      }
+      return { L, li, hs, pad, step, plants };
+    });
+  }
+
+  function drawPlant(p, bx, by, t, sway) {
+    const col = p.col || P.col, k = P.ck * (1 + p.excite * 1.2), e = p.ext, n = p.n;
+    glow(ctx, bx, by, 70 * p.h, col, 0.07 * k);
+    ctx.lineCap = 'round';
+    if (p.kind === 'pen') {
+      ctx.strokeStyle = rgba(col, 0.26 * k);
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      const tips = [];
+      for (let j = 0; j < n; j++) {
+        const x0 = bx + (j - (n - 1) / 2) * 5, len = (34 + hash(p.seed + j) * 56) * p.h * e;
+        const tx = x0 + (j - (n - 1) / 2) * 4 * e + sway * (len / 60) + Math.sin(t * 0.7 + j * 1.3 + p.phase) * 3, ty = by - len;
+        ctx.moveTo(x0, by);
+        ctx.quadraticCurveTo(x0, by - len * 0.6, tx, ty);
+        tips.push(tx, ty);
+      }
+      ctx.stroke();
+      for (let j = 0; j < n; j++) glow(ctx, tips[j * 2], tips[j * 2 + 1], 7 + 4 * p.h, col, (0.45 + 0.55 * Math.sin(t * 0.8 + j * 1.9 + p.phase)) * k * (0.3 + 0.7 * e));
+    } else if (p.kind === 'whip') {
+      const len = (120 + hash(p.seed) * 110) * p.h * e;
+      ctx.strokeStyle = rgba(col, 0.3 * k);
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(bx, by);
+      const xs = [], ys = [];
+      for (let j = 1; j <= 11; j++) {
+        const v = j / 11, x = bx + sway * v * v * 3 + Math.sin(t * 0.6 + v * 4 + p.phase) * 7 * v, y = by - len * v;
+        ctx.lineTo(x, y);
+        xs.push(x); ys.push(y);
+      }
+      ctx.stroke();
+      for (let j = 0; j < xs.length; j++) glow(ctx, xs[j], ys[j], 4.5, col, (0.2 + 0.8 * Math.pow(Math.max(0, Math.sin(t * 1.3 - j * 0.6 + p.phase)), 2)) * k);
+    } else if (p.kind === 'fan') {
+      ctx.strokeStyle = rgba(col, 0.3 * k);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let j = 0; j < 9; j++) {
+        const a = -Math.PI / 2 + (j / 8 - 0.5) * 1.5 + sway * 0.006, len = (42 + hash(p.seed + j) * 34) * p.h * e;
+        const ex = bx + Math.cos(a) * len, ey = by + Math.sin(a) * len;
+        ctx.moveTo(bx, by);
+        ctx.lineTo(ex, ey);
+        for (let b = -1; b <= 1; b += 2) {
+          const mx = bx + Math.cos(a) * len * 0.55, my = by + Math.sin(a) * len * 0.55;
+          const sx = mx + Math.cos(a + b * 0.38) * len * 0.42, sy = my + Math.sin(a + b * 0.38) * len * 0.42;
+          ctx.moveTo(mx, my);
+          ctx.lineTo(sx, sy);
+          glow(ctx, sx, sy, 3.2, col, 0.5 * k);
+        }
+        glow(ctx, ex, ey, 4, col, (0.4 + 0.5 * Math.sin(t * 0.5 + j + p.phase)) * k);
+      }
+      ctx.stroke();
+    } else {
+      for (let j = 0; j < n; j++) {
+        const x = bx + (j - (n - 1) / 2) * 11 + hash(p.seed + j) * 4, y = by - (6 + hash(p.seed + j * 3) * 16) * p.h * e;
+        const a = (0.4 + 0.45 * Math.sin(t * 0.5 + j * 1.7 + p.phase)) * k;
+        glow(ctx, x, y, 12 * p.h, col, a);
+        ctx.globalAlpha = clamp(a, 0, 1);
+        ctx.fillStyle = rgba(mix3(col, WHITE, 0.6), 1);
+        ctx.beginPath();
+        ctx.arc(x, y, 1.7 * p.h, 0, TAU);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+    }
+  }
+
+  function drawRidge(r, t, dt) {
+    const L = r.L, ox = -cam.x * L.depth * 46, oy = -cam.y * L.depth * 12;
+    let top = 0;
+    ctx.save();
+    ctx.translate(ox, oy);
+    ctx.beginPath();
+    ctx.moveTo(-r.pad, H + 60);
+    for (let i = 0; i < r.hs.length; i++) { ctx.lineTo(-r.pad + i * r.step, H - r.hs[i]); if (r.hs[i] > top) top = r.hs[i]; }
+    ctx.lineTo(-r.pad + (r.hs.length - 1) * r.step, H + 60);
+    ctx.closePath();
+    const lit = mix3(mix3(scene.bottom, scene.top, 0.3), P.col, 0.07);
+    const tones = [[lit, 0.8, 0.9], [mix3(lit, [0, 1, 3], 0.55), 0.55, 0.97], [[1, 3, 7], 0.3, 1]][r.li];
+    const grad = ctx.createLinearGradient(0, H - top, 0, H);
+    grad.addColorStop(0, rgba(tones[0], tones[2]));
+    grad.addColorStop(1, rgba(mix3(tones[0], [0, 0, 2], 1 - tones[1]), tones[2]));
+    ctx.fillStyle = grad;
+    ctx.fill();
+    if (r.plants.length) {
+      ctx.globalCompositeOperation = 'lighter';
+      const sway = Math.sin(t * 0.45) * (4 + P.turb * 0.22) + P.drift * 0.5;
+      const near = lampK > 0;
+      for (let i = 0; i < r.plants.length; i++) {
+        const p = r.plants[i], bx = -r.pad + p.i * r.step, by = H - r.hs[p.i] + 3;
+        const shy = near && Math.hypot(bx + ox - pointer.x, by + oy - 40 - pointer.y) < 150;
+        p.ext += ((shy ? 0.22 : 1) - p.ext) * Math.min(1, dt * (shy ? 7 : 0.6));
+        if (shy) p.excite = 1;
+        for (let j = 0; j < rings.length; j++) {
+          const rg = rings[j];
+          if (Math.abs(Math.hypot(bx + ox - rg.x, by + oy - rg.y) - (14 + rg.age * rg.speed)) < 30) p.excite = 1;
+        }
+        p.excite *= Math.exp(-dt * 0.7);
+        drawPlant(p, bx, by, t, sway + Math.sin(t * 0.3 + p.phase) * 3);
+      }
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'source-over';
+    }
+    ctx.restore();
+  }
+
+  // ---------- a school of lanternfish ----------
+  function initFish() {
+    fish = [];
+    const n = Math.round(28 * CONFIG.density), cx = W * rand(0.3, 0.7), cy = H * rand(0.35, 0.6);
+    for (let i = 0; i < n; i++) fish.push({ x: cx + rand(-90, 90), y: cy + rand(-50, 50), vx: rand(-20, 20), vy: rand(-8, 8), s: rand(0.8, 1.3), ph: rand(0, TAU) });
+  }
+  function updateFish(t, dt, now) {
+    school.x = W * (0.5 + 0.4 * Math.sin(t * 0.021 + school.a));
+    school.y = H * (0.45 + 0.2 * Math.sin(t * 0.033 + school.a * 2));
+    const hunted = now - pointer.last < 1500;
+    const cruise = 44 * (0.7 + mood.a + mood.n * 0.8) * CONFIG.speed;
+    for (let i = 0; i < fish.length; i++) {
+      const f = fish[i];
+      f.fed = (f.fed || 0) * Math.exp(-dt * 1.2);
+      let tx = school.x, ty = school.y, pull = 0.25, best = 360000, bi = -1;
+      for (let j = 0; j < food.length; j++) {
+        const d2 = (food[j].x - f.x) * (food[j].x - f.x) + (food[j].y - f.y) * (food[j].y - f.y);
+        if (d2 < best) { best = d2; bi = j; }
+      }
+      if (bi >= 0) {
+        tx = food[bi].x; ty = food[bi].y; pull = 1.6;
+        if (best < 110) {
+          const fd = food.splice(bi, 1)[0];
+          f.fed = 1;
+          if (Math.random() < 0.22) sparks.push({ x: fd.x, y: fd.y, vy: -14, ph: rand(0, TAU), age: 0 });
+        }
+      }
+      const posing = show.active && bi < 0;
+      if (posing) { const pt = show.pts[i % show.pts.length], R = M * 0.17; tx = W / 2 + pt[0] * R; ty = H * 0.44 + pt[1] * R; pull = 2.4; }
+      let ax = (tx - f.x) * pull, ay = (ty - f.y) * pull, scared = 0;
+      for (let j = 0; j < fish.length; j++) {
+        if (j === i) continue;
+        const o = fish[j], dx = f.x - o.x, dy = f.y - o.y, d2 = dx * dx + dy * dy;
+        if (d2 < 900 && d2 > 0.01) { const sk = posing ? 90 : 900; ax += (dx / d2) * sk; ay += (dy / d2) * sk; }
+        else if (d2 < 8100) { ax += (o.vx - f.vx) * 0.03; ay += (o.vy - f.vy) * 0.03; }
+      }
+      if (hunted) {
+        const dx = f.x - pointer.x, dy = f.y - pointer.y, d = Math.hypot(dx, dy) || 1;
+        if (d < 180) { scared = 1 - d / 180; ax += (dx / d) * scared * 1400; ay += (dy / d) * scared * 1400; }
+      }
+      f.vx += ax * dt;
+      f.vy += ay * dt * (posing ? 1 : 0.6);
+      if (posing) { const damp = Math.exp(-dt * 2.6); f.vx *= damp; f.vy *= damp; }
+      const v = Math.hypot(f.vx, f.vy) || 1, vmax = (posing ? 130 : cruise * (bi >= 0 ? 2.2 : 1)) + scared * 190, vmin = posing ? 0 : 12;
+      if (v > vmax) { const k = lerp(1, vmax / v, Math.min(1, dt * 4)); f.vx *= k; f.vy *= k; }
+      else if (v < vmin) { f.vx *= vmin / v; f.vy *= vmin / v; }
+      f.x += f.vx * dt;
+      f.y += f.vy * dt;
+    }
+  }
+  function drawFish(t) {
+    const body = rgba(mix3([10, 18, 28], [150, 190, 215], 0.12 + 0.5 * (1 - scene.night)), 0.92);
+    for (let i = 0; i < fish.length; i++) {
+      const f = fish[i], L = 8 * f.s, wag = Math.sin(t * 9 + f.ph) * 0.35;
+      ctx.save();
+      ctx.translate(f.x, f.y);
+      if (Math.hypot(f.vx, f.vy) > 6 || f.ang === undefined) f.ang = Math.atan2(f.vy, f.vx);
+      ctx.rotate(f.ang);
+      ctx.fillStyle = body;
+      ctx.beginPath();
+      ctx.moveTo(L, 0);
+      ctx.quadraticCurveTo(0, -L * 0.34, -L, 0);
+      ctx.quadraticCurveTo(0, L * 0.34, L, 0);
+      ctx.moveTo(-L * 0.9, 0);
+      ctx.lineTo(-L * 1.55, -L * 0.34 + wag * L);
+      ctx.lineTo(-L * 1.55, L * 0.34 + wag * L);
+      ctx.closePath();
+      ctx.fill();
+      ctx.globalCompositeOperation = 'lighter';
+      glow(ctx, L * 0.25, L * 0.1, (5.5 + 5 * (f.fed || 0)) * f.s, P.col, (0.75 + 1.5 * (f.fed || 0)) * P.ck);
+      glow(ctx, -L * 0.4, L * 0.1, 3.5 * f.s, P.accent, 0.5 * P.ck);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.restore();
+    }
+  }
+
+  // ---------- sound (starts on the first click; ?mute turns it off) ----------
+  let audio = null;
+  function startAudio() {
+    if (audio || params.has('mute')) return;
+    try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch (err) { console.warn('Reefy: no audio', err); }
+  }
+  function tone(freq, dur, opts) {
+    if (!audio) return;
+    const o = opts || {}, t0 = audio.currentTime + (o.delay || 0);
+    const osc = audio.createOscillator(), g = audio.createGain();
+    osc.type = o.type || 'sine';
+    osc.frequency.setValueAtTime(freq, t0);
+    if (o.to) osc.frequency.exponentialRampToValueAtTime(o.to, t0 + dur);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(o.vol || 0.08, t0 + (o.attack || 0.015));
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    osc.connect(g);
+    g.connect(audio.destination);
+    osc.start(t0);
+    osc.stop(t0 + dur + 0.05);
+  }
+  const SFX = {
+    spark: () => { tone(1320, 0.35, { vol: 0.05 }); tone(1980, 0.5, { vol: 0.03, delay: 0.06 }); },
+    record: (stars) => { for (let i = 0; i < stars; i++) tone([660, 880, 1175][i], 0.5, { vol: 0.06, delay: i * 0.11, type: 'triangle' }); },
+    plant: () => tone(196, 0.7, { vol: 0.09, to: 294, type: 'triangle' }),
+    feed: () => tone(520, 0.12, { vol: 0.03, to: 380 }),
+    bolt: () => tone(700, 0.4, { vol: 0.05, to: 140, type: 'sawtooth' }),
+    deep: () => { tone(55, 7, { vol: 0.12, attack: 2.5 }); tone(82.5, 7, { vol: 0.05, attack: 3 }); },
+    task: () => { tone(784, 0.3, { vol: 0.06 }); tone(1047, 0.3, { vol: 0.06, delay: 0.14 }); tone(1568, 0.7, { vol: 0.06, delay: 0.28 }); },
+  };
+
+  // ---------- records, the daily assignment, what the reef attracts ----------
+  const STAR = ['', '★', '★★', '★★★'];
+  const recOf = (id) => { const r = game.recorded[id]; return r ? (typeof r === 'number' ? { at: r, stars: 1 } : r) : null; };
+  const KIND_NAME = { bell: 'bell jelly', comb: 'comb jelly', siphon: 'chain', ray: 'ray', wheel: 'wheel', leviathan: 'leviathan' };
+  const TASK_COND = [['', () => true], [' at night', () => scene.night > 0.5], [' in daylight', () => scene.night <= 0.5], [' with three stars', (stars) => stars === 3]];
+  function dailyTask() {
+    const d = new Date(), day = d.toDateString();
+    if (!game.task || game.task.day !== day) {
+      const kinds = [...new Set(RARE.map((sp) => sp.kind))];
+      const h = hash(d.getDate() * 31 + d.getMonth() * 7 + (game.seed % 97));
+      game.task = { day, kind: kinds[(h * kinds.length) | 0], cond: (hash(h * 91) * TASK_COND.length) | 0, done: false };
+      save();
+    }
+    return game.task;
+  }
+  function affinity(sp) {
+    if (!sp.colors) return -1;
+    let best = -1, bd = 1e9;
+    const a = sp.colors[0];
+    for (let i = 2; i < FLORA_COLS.length; i++) {
+      const c = FLORA_COLS[i], d = (c[0] - a[0]) ** 2 + (c[1] - a[1]) ** 2 + (c[2] - a[2]) ** 2;
+      if (d < bd) { bd = d; best = i; }
+    }
+    return best;
+  }
+  let focusAcc = 0;
+  function collectBank() {
+    const n = game.bank, m = game.missed;
+    if (n < (DEMO ? 2 : 1) && !m) return;
+    game.bank = 0;
+    game.missed = 0;
+    for (let i = 0; i < Math.min(n, 14); i++) sparks.push({ x: W * rand(0.1, 0.9), y: -20 - i * 30, vy: rand(40, 70), ph: rand(0, TAU), age: 0 });
+    if (n > 14) game.light += n - 14;
+    toast(`While you worked: ${n} spark${n === 1 ? '' : 's'} earned` + (m ? `, ${m} creature${m === 1 ? '' : 's'} passed unrecorded.` : '.'), 7000);
+    save(); hud();
+  }
+
+  // ---------- drift notes: a joke or a tip now and then; Fable writes a fresh set daily, this list is the fallback ----------
+  const DRIFT = [
+    ['joke', 'Why did the jellyfish skip the meeting? No backbone for it.'],
+    ['joke', 'The anglerfish is the only one down here who brings its own desk lamp.'],
+    ['joke', 'An octopus joins stand-up. Eight updates. Nobody else gets a turn.'],
+    ['joke', 'It works on my reef.'],
+    ['joke', 'Squid have three hearts and still nobody asks how they are doing.'],
+    ['joke', 'The whale wrote one commit message: "big change".'],
+    ['joke', 'A barnacle has one career plan: find a good spot and commit.'],
+    ['joke', 'Depth-first search is how everything down here finds lunch.'],
+    ['joke', 'The sea cucumber has no brain and has outlasted the dinosaurs. Ship the simple version.'],
+    ['joke', 'The clam was asked for a status update. It declined to open up.'],
+    ['tip', 'Twenty minutes in? Look at something far away for twenty seconds.'],
+    ['tip', 'Drink some water. You are mostly ocean yourself.'],
+    ['tip', 'Save your work. The sea keeps nothing.'],
+    ['tip', 'If you have read the same line three times, stand up.'],
+    ['tip', 'Name the next small step. Only that one.'],
+    ['tip', 'Unclench your jaw. Yes, now.'],
+    ['tip', 'The bug is usually in the part you were sure about.'],
+    ['tip', 'Write down the thing you are trying to remember.'],
+    ['tip', 'A slow tide still moves the whole sea.'],
+    ['tip', 'Stretch your wrists. Jellyfish have none, and look how they turned out.'],
+  ];
+  // Real, well-established ocean facts. Hand-checked and fixed: these are never generated.
+  const FACTS = [
+    'An octopus has three hearts and blue blood.',
+    'Jellyfish have no brain, no heart and no bones, and have been around for over 500 million years.',
+    'The immortal jellyfish can turn back into its younger self and start again.',
+    'Sharks are older than trees.',
+    'About three quarters of the animals in the open ocean can make their own light.',
+    'Sea otters hold hands while they sleep so they do not drift apart.',
+    'The deepest point of the ocean is deeper than Mount Everest is tall.',
+    'Much of the white sand on tropical beaches has passed through a parrotfish.',
+    'Male seahorses are the ones who carry and give birth to the young.',
+    'Dolphins sleep with one half of the brain at a time.',
+    'The ocean makes roughly half of the oxygen you are breathing.',
+    'Coral is an animal, not a plant or a rock.',
+    'A comb jelly does not glow in rainbow colours. That shimmer is light scattered by its beating combs.',
+    'A siphonophore is a colony of many small animals acting as one, and can grow longer than a blue whale.',
+    'Sunlight fades out about 200 metres down. Below 1,000 metres it is always night.',
+  ];
+  let factBag = [];
+  function showLine(label, text, ms) {
+    $('whisperKind').textContent = label;
+    $('whisperText').textContent = text;
+    $('whisper').classList.add('on');
+    clearTimeout(driftTimer);
+    driftTimer = setTimeout(() => $('whisper').classList.remove('on'), ms || 12000);
+  }
+
+  // ---------- the fish show: if you just stare, the school makes you something ----------
+  const show = { active: false, until: 0, next: 0, pts: [], n: 0 };
+  const SHOW_LINES = {
+    heart: 'You have been staring. They made you a heart. Blink twice if you are okay.',
+    smiley: 'You have been staring. They made you a face. It is doing better than yours.',
+    spiral: 'You have been staring. Follow the spiral, or stand up and stretch. Your call.',
+  };
+  function shapePts(kind, n) {
+    const pts = [];
+    if (kind === 'heart') {
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * TAU;
+        pts.push([(16 * Math.pow(Math.sin(a), 3)) / 17, -(13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a)) / 17]);
+      }
+    } else if (kind === 'smiley') {
+      const ring = Math.max(8, n - 12);
+      for (let i = 0; i < ring; i++) pts.push([Math.cos((i / ring) * TAU), Math.sin((i / ring) * TAU)]);
+      pts.push([-0.36, -0.34], [-0.36, -0.2], [0.36, -0.34], [0.36, -0.2]);
+      for (let i = 0; i < 8; i++) { const a = Math.PI * (0.18 + (0.64 * i) / 7); pts.push([Math.cos(a) * 0.56, Math.sin(a) * 0.56 + 0.02]); }
+    } else {
+      for (let i = 0; i < n; i++) { const r = 0.14 + (i / n) * 0.86, a = i * 0.52; pts.push([Math.cos(a) * r, Math.sin(a) * r]); }
+    }
+    return pts;
+  }
+  function startShow(t, kind) {
+    const k = SHOW_LINES[kind] ? kind : ['heart', 'smiley', 'spiral'][show.n++ % 3];
+    show.pts = shapePts(k, fish.length);
+    show.active = true;
+    show.until = t + 24;
+    show.next = t + (DEMO ? 60 : 600);
+    showLine('The fish noticed', SHOW_LINES[k], 16000);
+  }
+  function updateShow(t, now) {
+    if (show.active && t > show.until) show.active = false;
+    const idle = (now - input.lastActivity) / 1000;
+    if (!show.active && t > show.next && idle > (DEMO ? 14 : 75) && idle < 900 && t > calm.until) startShow(t);
+  }
+
+  let driftBag = [], nextDriftAt = 0, driftTimer = 0, driftBy = '';
+  function useDrift(set) {
+    const lines = set && Array.isArray(set.lines) ? set.lines.filter((l) => l && (l.kind === 'joke' || l.kind === 'tip') && typeof l.text === 'string' && l.text.length >= 12 && l.text.length <= 120) : [];
+    if (lines.length < 6) return false;
+    DRIFT.length = 0;
+    for (const l of lines) DRIFT.push([l.kind, l.text]);
+    driftBag = [];
+    driftBy = 'Fable 5.2, ' + new Date(set.born + 'T12:00').toLocaleDateString([], { day: 'numeric', month: 'short' });
+    document.documentElement.dataset.drift = set.born;
+    return true;
+  }
+  async function loadDrift() {
+    const today = new Date().toLocaleDateString('en-CA');
+    let born = '';
+    try {
+      const r = await fetch('drift.json', { cache: 'no-store' });
+      if (r.ok) { const set = await r.json(); if (useDrift(set)) born = set.born; }
+    } catch (err) {
+      console.warn('Reefy: no drift.json, using the built-in lines:', err.message);
+    }
+    if (born === today || params.has('play')) return;
+    try {
+      const r = await fetch(HELPER + '/hybrid', { method: 'POST', body: JSON.stringify({ task: 'drift' }) });
+      const set = await r.json();
+      if (!r.ok || set.error) throw new Error(set.error || 'HTTP ' + r.status);
+      useDrift(set);
+    } catch (err) {
+      console.warn("Reefy: could not get today's drift notes from Fable, keeping the current set:", err.message);
+    }
+  }
+  function showDrift() {
+    if (Math.random() < 0.34) {
+      if (!factBag.length) factBag = FACTS.slice().sort(() => Math.random() - 0.5);
+      showLine('Did you know', factBag.pop());
+      return;
+    }
+    if (!driftBag.length) driftBag = DRIFT.slice().sort(() => Math.random() - 0.5);
+    const d = driftBag.pop();
+    showLine((d[0] === 'joke' ? 'Heard on the current' : 'A note from the deep') + (driftBy ? ' · ' + driftBy : ''), d[1]);
+  }
+  function updateDrift(t) {
+    if (!nextDriftAt) nextDriftAt = t + (DEMO ? 10 : rand(240, 600));
+    if (t < nextDriftAt || t < calm.until || show.active) return;
+    nextDriftAt = t + (DEMO ? rand(22, 36) : rand(480, 1200));
+    showDrift();
+  }
+
+  // ---------- play ----------
+  function hud() {
+    $('hudStat').textContent = `✦ ${game.light} light   ·   ${Object.keys(game.recorded).length} of ${SPECIES.length} recorded   ·   ${game.planted.length} planted   ·   logbook`;
+    const task = dailyTask();
+    $('hudTask').textContent = (task.done ? 'Assignment done: ' : 'Today: ') + 'record a ' + KIND_NAME[task.kind] + TASK_COND[task.cond][0] + (task.done ? '' : '  (+8 light)') + (game.bank ? `   ·   ${game.bank} banked from focus` : '');
+  }
+  function toast(text, ms) {
+    $('hudMsg').textContent = text;
+    hudMsgUntil = performance.now() + (ms || 4500);
+  }
+  function floater(x, y, text) { floaters.push({ x, y, text, age: 0 }); }
+
+  function photograph(c, x, y, dist, reach) {
+    const s = c.spec;
+    if (c.spooked) { toast('It bolted. Approach slowly next time.'); return; }
+    for (const o of creatures) if (o.spec === s && Math.hypot(o.x - c.x, o.y - c.y) < c.size * 9) o.excite = 1;
+    spawnRing(x, y, false);
+    puffs.push({ x, y, age: 0, life: 1.1, r: 280, flash: true });
+    const stars = dist < reach * 0.45 && input.speed < 220 ? 3 : dist < reach * 0.8 ? 2 : 1;
+    const prev = recOf(s.id), base = s.common ? 1 : 3, pay = [0, base, base + 2, base + 5];
+    SFX.record(stars);
+    let gain = !prev ? pay[stars] : stars > prev.stars ? pay[stars] - pay[prev.stars] : 0;
+    if (!prev || stars > prev.stars) game.recorded[s.id] = { at: prev ? prev.at : Date.now(), stars };
+    const task = dailyTask();
+    if (!task.done && s.kind === task.kind && TASK_COND[task.cond][1](stars)) {
+      task.done = true;
+      gain += 8;
+      toast('Assignment complete.  ' + STAR[stars]);
+      SFX.task();
+    } else if (!prev) toast('Recorded: ' + s.name + '  ' + STAR[stars] + (stars < 3 ? '  (closer and steadier for more)' : ''));
+    else if (gain) toast('Better record: ' + STAR[stars]);
+    else toast(STAR[stars] + '  No better than your best.');
+    if (gain) { game.light += gain; floater(x, y - 24, `${STAR[stars]} +${gain} light`); }
+    if (!prev) showNote(s);
+    save(); hud(); refreshLog();
+  }
+
+  function plant(r, i, x) {
+    const oy = -cam.y * r.L.depth * 12, gy = H - r.hs[i] + oy;
+    if (game.light < 3) { toast('Planting costs 3 light. Catch the falling sparks.'); return; }
+    game.light -= 3;
+    const p = { li: r.li, u: i / (r.hs.length - 1), kind: FLORA_KINDS[(Math.random() * FLORA_KINDS.length) | 0], h: rand(0.85, 1.3) * (r.li === 2 ? 1.3 : 0.8), n: 4 + ((Math.random() * 6) | 0), ci: (Math.random() * FLORA_COLS.length) | 0, phase: rand(0, TAU), seed: rand(0, 100) };
+    game.planted.push(p);
+    const live = livePlant(p, r.hs.length, 0);
+    live.excite = 1;
+    r.plants.push(live);
+    floater(x, gy - 30, '−3 light');
+    spawnRing(x, gy, true);
+    SFX.plant();
+    const drawn = RARE.filter((sp) => affinity(sp) === p.ci).map((sp) => (game.recorded[sp.id] ? sp.name : 'something unrecorded'));
+    if (drawn.length) toast('This colour draws ' + [...new Set(drawn)].slice(0, 2).join(' and ') + '.');
+    save(); hud();
+  }
+
+  function feed(x, y) {
+    spawnRing(x, y, false);
+    SFX.feed();
+    for (let i = 0; i < 6; i++) food.push({ x: x + rand(-26, 26), y: y + rand(-16, 16), vy: rand(12, 22), ph: rand(0, TAU), age: 0 });
+  }
+
+  function updateGame(t, dt) {
+    if (mood.f > 0.5) {
+      focusAcc += dt;
+      if (focusAcc > (DEMO ? 5 : 20)) { focusAcc = 0; if (game.bank < 40) { game.bank++; save(); hud(); } }
+    }
+    if (t > nextSparkAt && sparks.length < 4) {
+      sparks.push({ x: W * rand(0.08, 0.92), y: -20, vy: rand(20, 32), ph: rand(0, TAU), age: 0 });
+      nextSparkAt = t + (DEMO ? rand(4, 8) : rand(25, 70));
+    }
+    for (let i = sparks.length - 1; i >= 0; i--) {
+      const sp = sparks[i];
+      sp.age += dt;
+      sp.x += Math.sin(t * 0.8 + sp.ph) * 10 * dt;
+      sp.y += sp.vy * dt;
+      const dx = pointer.x - sp.x, dy = pointer.y - sp.y, d = Math.hypot(dx, dy) || 1;
+      if (lampK > 0 && d < 140) {
+        const pull = 170 * dt * (1.3 - d / 140);
+        sp.x += (dx / d) * pull;
+        sp.y += (dy / d) * pull;
+        if (d < 26) {
+          sparks.splice(i, 1);
+          game.light += 1;
+          floater(sp.x, sp.y - 16, '+1 light');
+          SFX.spark();
+          spawnRing(sp.x, sp.y, false);
+          save(); hud();
+          continue;
+        }
+      }
+      if (sp.y > H + 30 || sp.y < -40 || sp.age > 70) sparks.splice(i, 1);
+    }
+    for (let i = food.length - 1; i >= 0; i--) {
+      const f = food[i];
+      f.age += dt;
+      f.y += f.vy * dt;
+      f.x += Math.sin(t * 1.1 + f.ph) * 6 * dt;
+      if (f.age > 30 || f.y > H + 10) food.splice(i, 1);
+    }
+    for (let i = floaters.length - 1; i >= 0; i--) {
+      floaters[i].age += dt;
+      if (floaters[i].age > 1.8) floaters.splice(i, 1);
+    }
+  }
+
+  function drawGame(t) {
+    ctx.globalCompositeOperation = 'lighter';
+    for (const f of food) glow(ctx, f.x, f.y, 6, [255, 226, 170], 0.85);
+    ctx.lineWidth = 1;
+    for (const sp of sparks) {
+      const tw = 0.7 + 0.3 * Math.sin(t * 5 + sp.ph);
+      glow(ctx, sp.x, sp.y, 26, GOLD, 0.5 * tw);
+      glow(ctx, sp.x, sp.y, 8, WHITE, 0.9);
+      ctx.strokeStyle = rgba(GOLD, 0.55 * tw);
+      ctx.beginPath();
+      ctx.moveTo(sp.x - 10, sp.y); ctx.lineTo(sp.x + 10, sp.y);
+      ctx.moveTo(sp.x, sp.y - 10); ctx.lineTo(sp.x, sp.y + 10);
+      ctx.stroke();
+    }
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.font = '500 15px ui-serif, "New York", Georgia, serif';
+    ctx.textAlign = 'center';
+    for (const f of floaters) {
+      ctx.fillStyle = rgba([255, 236, 190], 1 - f.age / 1.8);
+      ctx.fillText(f.text, f.x, f.y - f.age * 26);
+    }
+  }
+
+  // ---------- main loop ----------
+  let lastTime = performance.now(), lastSceneAt = -1e9, lastMeterAt = 0;
+  function tick(now) {
+    requestAnimationFrame(tick);
+    if (document.hidden) { lastTime = now; return; }
+    const t = now / 1000;
+    const dt = Math.min(0.06, (now - lastTime) / 1000);
+    lastTime = now;
+    frame++;
+
+    if (now - lastSceneAt > 20000) { updateScene(); lastSceneAt = now; }
+    updateMood(dt, now);
+    updateParticles(t, dt, now);
+    updateCreatures(t, dt);
+
+    frameDt = dt;
+    const active = now - pointer.last < 5000;
+    const ctx_ = active ? (pointer.x / W - 0.5) * 2 : Math.sin(t * 0.05) * 0.6;
+    const cty_ = active ? (pointer.y / H - 0.5) * 2 : Math.cos(t * 0.037) * 0.5;
+    const camK = Math.min(1, dt * (active ? 2 : 0.4));
+    cam.x += (ctx_ - cam.x) * camK;
+    cam.y += (cty_ - cam.y) * camK;
+    lampK = clamp(1 - (now - pointer.last) / 2500, 0, 1);
+    updateFish(t, dt, now);
+    updateGame(t, dt);
+    updateCalm(t);
+    updateDrift(t);
+    updateShow(t, now);
+
+    ctx.clearRect(0, 0, W, H);
+    if (useGL) drawWater(t);
+    else {
+      drawBackground2D(t);
+      if (frame % 3 === 1) drawShafts(t);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.drawImage(shaftCanvas, 0, 0, W, H);
+      ctx.globalCompositeOperation = 'source-over';
+    }
+    drawRidge(ridges[0], t, dt);
+    ctx.save();
+    ctx.translate(-cam.x * 16, -cam.y * 5);
+    for (let i = 0; i < creatures.length; i++) if (creatures[i].spec.kind === 'leviathan') drawCreature(ctx, creatures[i], t, P.ck);
+    ctx.restore();
+    drawParticles(t, 0);
+    drawRidge(ridges[1], t, dt);
+    ctx.save();
+    ctx.translate(-cam.x * 26, -cam.y * 8);
+    drawFish(t);
+    for (let i = 0; i < creatures.length; i++) if (creatures[i].spec.kind !== 'leviathan') drawCreature(ctx, creatures[i], t, P.ck);
+    ctx.restore();
+    drawRidge(ridges[2], t, dt);
+    drawParticles(t, 1);
+    if (lampK > 0) {
+      ctx.globalCompositeOperation = 'lighter';
+      glow(ctx, pointer.x, pointer.y, 250, P.hi, 0.09 * lampK);
+      ctx.globalCompositeOperation = 'source-over';
+    }
+    drawRings();
+    drawGame(t);
+    drawCalm(t);
+    bloom();
+
+    if (now - lastMeterAt > 150) {
+      lastMeterAt = now;
+      $('hud').classList.toggle('on', ((DEMO || document.hasFocus()) && now - pointer.last < 5000) || now < hudMsgUntil);
+      if (now >= hudMsgUntil && $('hudMsg').textContent) $('hudMsg').textContent = '';
+      $('mA').style.width = mood.a * 100 + '%';
+      $('mN').style.width = mood.n * 100 + '%';
+      $('mF').style.width = mood.f * 100 + '%';
+    }
+    if (logOpen) drawLog(t);
+  }
+
+  function resize() {
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    M = Math.min(W, H);
+    canvas.width = Math.floor(W * DPR);
+    canvas.height = Math.floor(H * DPR);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    shaftCanvas.width = Math.ceil(W / 2);
+    shaftCanvas.height = Math.ceil(H / 2);
+    water.width = Math.max(2, Math.floor(W * 0.6));
+    water.height = Math.max(2, Math.floor(H * 0.6));
+    bA.width = Math.max(2, canvas.width >> 1); bA.height = Math.max(2, canvas.height >> 1);
+    bloomCanvas.width = Math.max(2, canvas.width >> 3); bloomCanvas.height = Math.max(2, canvas.height >> 3);
+    seed();
+    buildTerrain();
+    initFish();
+    creatures = creatures.filter((c) => c.rare);
+    for (let i = 0; i < 4; i++) creatures.push(spawnCommon(true));
+  }
+
+  // ---------- logbook ----------
+  let logOpen = false;
+  const thumbs = [];
+  function buildLog() {
+    SPECIES.forEach((spec) => {
+      const mk = (tag) => document.createElement(tag);
+      const card = mk('div'), cv = mk('canvas'), body = mk('div'), h3 = mk('h3'), h4 = mk('h4'), p = mk('p'), code = mk('code'), btn = mk('button');
+      card.className = 'card';
+      btn.textContent = 'Summon';
+      btn.addEventListener('click', () => { setLog(false); summon(spec, false); });
+      body.append(h3, h4, p, code);
+      if (!spec.common) body.append(btn);
+      const pair = mk('button');
+      pair.textContent = 'Pair';
+      pair.style.marginLeft = '6px';
+      pair.addEventListener('click', () => togglePair(spec));
+      body.append(pair);
+      card.append(cv, body);
+      $('cards').append(card);
+      thumbs.push({ cv, g: cv.getContext('2d'), spec, seed: rand(0, 100), h3, h4, p, code, pair });
+    });
+    refreshLog();
+  }
+  function refreshLog() {
+    const skip = new Set(['id', 'name', 'latin', 'note', 'colors', 'thumb', 'tx', 'ty', 'common', 'cross', 'size', 'sizeW', 'born', 'by']);
+    for (const th of thumbs) {
+      const sp = th.spec, rec = recOf(sp.id), at = rec && rec.at;
+      th.h3.textContent = at ? sp.name + '  ' + STAR[rec.stars] : 'Unrecorded';
+      th.pair.style.display = at ? '' : 'none';
+      th.pair.classList.toggle('on', pairSel.includes(sp));
+      th.h4.textContent = at ? `${sp.latin} · ${sp.common ? 'common' : 'rare'} · recorded ${new Date(at).toLocaleDateString([], { day: 'numeric', month: 'short' })}` : (sp.common ? 'common' : 'rare');
+      th.p.textContent = at ? sp.note : 'Not yet seen up close. Click one when it passes to record it.';
+      th.code.textContent = at ? Object.entries(sp).filter(([k]) => !skip.has(k)).map(([k, v]) => `${k}: ${v}`).join(' · ') : '';
+    }
+    $('logCount').textContent = `${Object.keys(game.recorded).length} of ${SPECIES.length} recorded`;
+  }
+  function drawLog(t) {
+    for (const th of thumbs) {
+      const cw = th.cv.clientWidth, ch = th.cv.clientHeight;
+      if (!cw) continue;
+      if (th.cv.width !== Math.floor(cw * DPR)) { th.cv.width = Math.floor(cw * DPR); th.cv.height = Math.floor(ch * DPR); }
+      const g = th.g, s = th.spec;
+      g.setTransform(DPR, 0, 0, DPR, 0, 0);
+      g.globalCompositeOperation = 'source-over';
+      g.globalAlpha = 1;
+      const bg = g.createLinearGradient(0, 0, 0, ch);
+      bg.addColorStop(0, '#061422');
+      bg.addColorStop(1, '#01040a');
+      g.fillStyle = bg;
+      g.fillRect(0, 0, cw, ch);
+      const n = s.group || 1;
+      for (let i = 0; i < n; i++) {
+        const o = groupOffset(s, i, s.thumb);
+        const phase = s.kind === 'bell' ? t * s.pulse * TAU + (s.group ? (i / n) * TAU : 0) : t;
+        drawCreature(g, { spec: s, x: cw * s.tx + o[0], y: ch * s.ty + o[1], size: s.thumb, phase, seed: th.seed + i * 13, rot: s.kind === 'wheel' ? (t * TAU) / 60 : 0, dir: 1, tilt: 0, excite: 0 }, t, game.recorded[s.id] ? 1 : 0.14);
+      }
+    }
+  }
+  function setLog(on) {
+    logOpen = on;
+    if (on) refreshLog();
+    $('log').classList.toggle('on', on);
+  }
+
+  // ---------- input ----------
+  function onKey(e) {
+    if (logOpen) { if (e.key === 'Escape') setLog(false); return; }
+    const now = performance.now();
+    input.lastActivity = now;
+    input.keys.push(now);
+    if (!input.streak || now - input.lastKey > 8000) input.streak = now;
+    input.lastKey = now;
+    if (e.key === 'Backspace' || e.key === 'Delete') input.dels.push(now);
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === 'J' && e.shiftKey) { summon(nextSpecies(), false); return; }
+    if (e.key.length !== 1 && e.key !== 'Backspace' && e.key !== 'Enter') return;
+    if (now - lastRingAt < 420) return;
+    lastRingAt = now;
+    const recent = now - pointer.last < 6000;
+    spawnRing((recent ? pointer.x : W * 0.5) + rand(-10, 10), (recent ? pointer.y : H * 0.62) + rand(-10, 10), false);
+  }
+  let lastRingAt = 0;
+
+  function onPointer(e) {
+    const now = performance.now();
+    pointer.x = e.clientX;
+    pointer.y = e.clientY;
+    pointer.last = now;
+    input.lastActivity = now;
+    const m = input.m;
+    if (m.t && now > m.t) {
+      const dts = Math.max(4, now - m.t) / 1000;
+      const vx = (e.clientX - m.x) / dts, vy = (e.clientY - m.y) / dts;
+      const sp = Math.hypot(vx, vy);
+      if (sp > 300 && m.sp > 300 && vx * m.vx + vy * m.vy < 0) input.revs.push(now);
+      input.speed += (sp - input.speed) * 0.2;
+      m.vx = vx; m.vy = vy; m.sp = sp;
+    }
+    m.x = e.clientX; m.y = e.clientY; m.t = now;
+  }
+
+  function onPointerDown(e) {
+    startAudio();
+    if (e.target.closest('.ui')) return;
+    onPointer(e);
+    const x = e.clientX, y = e.clientY;
+    for (let i = creatures.length - 1; i >= 0; i--) {
+      const c = creatures[i], s = c.spec, lev = s.kind === 'leviathan';
+      const dx = x - (c.x - cam.x * (lev ? 16 : 26)), dy = y - (c.y - cam.y * (lev ? 5 : 8));
+      const hit = lev ? Math.abs(dx) < c.size * 0.5 && Math.abs(dy) < c.size * 0.11
+        : s.kind === 'bell' ? Math.hypot(dx, dy + c.size * 0.4) < Math.max(30, c.size * 1.3)
+        : Math.hypot(dx, dy) < Math.max(40, c.size * (s.kind === 'siphon' ? 7 : s.kind === 'ray' ? 0.6 : 1.1));
+      if (hit) { photograph(c, x, y, lev ? Math.abs(dy) * 4 : Math.hypot(dx, dy + (s.kind === 'bell' ? c.size * 0.4 : 0)), lev ? c.size * 0.44 : Math.max(40, c.size * 1.1)); return; }
+    }
+    for (let li = 2; li >= 1; li--) {
+      const r = ridges[li], ox = -cam.x * r.L.depth * 46, oy = -cam.y * r.L.depth * 12;
+      const i = Math.round((x - ox + r.pad) / r.step);
+      if (i < 0 || i >= r.hs.length || y < H - r.hs[i] + oy) continue;
+      plant(r, i, x);
+      return;
+    }
+    feed(x, y);
+  }
+
+  // ---------- species written by Fable (creatures.json, from generate_creature.py) ----------
+  const THUMB = { bell: [22, 0.5, 0.3], comb: [36, 0.5, 0.3], siphon: [2.7, 0.9, 0.5], ray: [104, 0.58, 0.5], leviathan: [225, 0.5, 0.5], wheel: [50, 0.5, 0.5] };
+  function addSpecies(list) {
+    let added = 0;
+    for (const sp of list) {
+      const ok = sp && typeof sp.id === 'string' && DRAW[sp.kind] && Array.isArray(sp.colors) && sp.colors.length === 2
+        && sp.colors.every((c) => Array.isArray(c) && c.length === 3) && (sp.size > 0 || sp.sizeW > 0) && sp.cross > 0
+        && !SPECIES.some((o) => o.id === sp.id);
+      if (!ok) { console.warn('Reefy: skipped a creature spec', sp && sp.id); continue; }
+      const th = THUMB[sp.kind];
+      const full = Object.assign({ thumb: sp.kind === 'bell' ? (sp.group ? 9.5 : Math.min(24, 110 / (sp.tLen || 2))) : th[0], tx: th[1], ty: sp.group ? 0.42 : th[2] }, sp, { common: false });
+      SPECIES.push(full);
+      RARE.push(full);
+      queue.push(full);
+      added++;
+    }
+    return added;
+  }
+  async function loadCreatures() {
+    let list = [];
+    try {
+      const r = await fetch('creatures.json', { cache: 'no-store' });
+      if (r.ok) list = await r.json();
+      else if (r.status !== 404) throw new Error('HTTP ' + r.status);
+      if (!Array.isArray(list)) throw new Error('creatures.json is not an array');
+    } catch (err) {
+      console.warn('Reefy: could not read creatures.json (built-in eight only):', err.message);
+      list = [];
+    }
+    // one new species a day: if nothing was born today, ask Fable (through the helper) for one
+    const today = new Date().toLocaleDateString('en-CA');
+    if (!sandbox && !list.some((sp) => sp && sp.born === today)) {
+      try {
+        const r = await fetch(HELPER + '/hybrid', { method: 'POST', body: JSON.stringify({ task: 'species' }) });
+        const out = await r.json();
+        if (!r.ok || out.error) throw new Error(out.error || 'HTTP ' + r.status);
+        list.push(out);
+        toast("Something new was born in the deep today.", 8000);
+      } catch (err) {
+        console.warn("Reefy: could not get today's species from Fable:", err.message);
+      }
+    }
+    if (addSpecies(list)) { $('cards').textContent = ''; thumbs.length = 0; buildLog(); hud(); }
+    document.documentElement.dataset.species = SPECIES.length;
+  }
+
+  // ---------- system-wide input, from helper.swift ----------
+  const HELPER = location.protocol === 'file:' ? 'http://127.0.0.1:' + num('port', 8765) : '';
+  let helperOk = false, helperPrev = null, helperFail = 0;
+  async function pollHelper() {
+    let delay = 100;
+    try {
+      const r = await fetch(HELPER + '/state', { cache: 'no-store' });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const st = await r.json();
+      const now = performance.now();
+      if (!helperOk) { helperOk = true; console.info('Reefy: input helper connected'); }
+      helperFail = 0;
+      document.documentElement.dataset.helper = 'on';
+      if (helperPrev && !document.hasFocus()) {
+        const dk = Math.min(40, st.keys - helperPrev.keys);
+        if (dk > 0) {
+          for (let i = 0; i < dk; i++) input.keys.push(now);
+          if (!input.streak || now - input.lastKey > 8000) input.streak = now;
+          input.lastKey = now;
+          input.lastActivity = now;
+          if (now - lastRingAt > 420) { lastRingAt = now; spawnRing(pointer.x + rand(-10, 10), pointer.y + rand(-10, 10), false); }
+        }
+        if (st.moves !== helperPrev.moves) onPointer({ clientX: st.mx * W, clientY: st.my * H });
+      }
+      helperPrev = st;
+    } catch (err) {
+      if (helperOk || helperFail === 0) console.warn('Reefy: input helper not reachable, reading input from this page only:', err.message);
+      helperOk = false;
+      helperFail++;
+      document.documentElement.dataset.helper = 'off';
+      delay = Math.min(15000, 1000 * helperFail);
+    }
+    setTimeout(pollHelper, delay);
+  }
+
+  // ---------- hybrids: two recorded species in, one new species from Fable out ----------
+  const pairSel = [];
+  function togglePair(spec) {
+    const i = pairSel.indexOf(spec);
+    if (i >= 0) pairSel.splice(i, 1);
+    else { pairSel.push(spec); if (pairSel.length > 2) pairSel.shift(); }
+    $('crossBtn').style.display = pairSel.length === 2 ? '' : 'none';
+    $('logMsg').textContent = pairSel.length === 1 ? 'Pick one more to cross with ' + pairSel[0].name + '.' : '';
+    refreshLog();
+  }
+  async function crossPair() {
+    if (pairSel.length !== 2) return;
+    if (game.light < 5) { $('logMsg').textContent = 'Crossing costs 5 light.'; return; }
+    const strip = ({ thumb, tx, ty, common, ...rest }) => rest;
+    $('logMsg').textContent = 'Fable is imagining their offspring…';
+    $('crossBtn').disabled = true;
+    try {
+      const r = await fetch(HELPER + '/hybrid', { method: 'POST', body: JSON.stringify({ a: strip(pairSel[0]), b: strip(pairSel[1]) }) });
+      const out = await r.json();
+      if (!r.ok || out.error) throw new Error(out.error || 'HTTP ' + r.status);
+      if (!addSpecies([out])) throw new Error('the spec that came back could not be drawn');
+      queue.pop();
+      game.light -= 5;
+      pairSel.length = 0;
+      save();
+      $('cards').textContent = '';
+      thumbs.length = 0;
+      buildLog();
+      hud();
+      $('crossBtn').style.display = 'none';
+      $('logMsg').textContent = 'New species: ' + out.name + '. It is on its way.';
+      summon(SPECIES[SPECIES.length - 1], false);
+    } catch (err) {
+      $('logMsg').textContent = 'Could not cross them: ' + err.message;
+    }
+    $('crossBtn').disabled = false;
+  }
+
+  function setMood(name) {
+    preset = PRESETS[name] || null;
+    document.querySelectorAll('#moods button').forEach((b) => b.classList.toggle('on', b.dataset.mood === (preset ? name : 'live')));
+  }
+  function setHour(h) {
+    hourOverride = h;
+    $('now').classList.toggle('on', h === null);
+    if (h !== null) $('hour').value = h;
+    updateScene();
+  }
+
+  function buildGrain() {
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const g = c.getContext('2d');
+    const img = g.createImageData(128, 128);
+    for (let i = 0; i < img.data.length; i += 4) {
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = 90 + Math.random() * 130;
+      img.data[i + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+    $('grain').style.backgroundImage = `url(${c.toDataURL()})`;
+  }
+
+  document.querySelectorAll('#moods button').forEach((b) => b.addEventListener('click', () => setMood(b.dataset.mood)));
+  $('hour').addEventListener('input', (e) => setHour(Number(e.target.value)));
+  $('now').addEventListener('click', () => setHour(null));
+  $('summon').addEventListener('click', () => summon(nextSpecies(), false));
+  $('openLog').addEventListener('click', () => setLog(true));
+  $('closeLog').addEventListener('click', () => setLog(false));
+  $('desk').addEventListener('click', () => document.body.classList.toggle('bare'));
+  $('reset').addEventListener('click', () => { try { localStorage.removeItem(SAVE_KEY); } catch (err) { console.warn(err); } location.reload(); });
+  $('crossBtn').addEventListener('click', crossPair);
+  $('showBtn').addEventListener('click', () => startShow(performance.now() / 1000));
+  $('pToggle').addEventListener('click', () => $('panel').classList.toggle('closed'));
+  window.addEventListener('resize', resize);
+  window.addEventListener('pointermove', (e) => { collectBank(); onPointer(e); }, { passive: true });
+  window.addEventListener('pointerdown', onPointerDown, { passive: true });
+  window.addEventListener('keydown', onKey);
+
+  $('clock').textContent = new Date().toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+  buildGrain();
+  updateScene();
+  resize();
+  buildLog();
+  hud();
+  toast('Catch falling sparks with the cursor. Click rock to plant, a creature to record it, water to feed the fish.', 14000);
+  nextRareAt = performance.now() / 1000 + (DEMO ? 6 : rand(70, 200));
+  if (sandbox) {
+    game.light = 9;
+    game.recorded.veil = Date.now();
+    pointer.x = W * 0.36; pointer.y = H * 0.4; pointer.last = performance.now() + 600000;
+    feed(W * 0.6, H * 0.42);
+    sparks.push({ x: W * 0.3, y: H * 0.3, vy: 24, ph: 0, age: 0 }, { x: W * 0.72, y: H * 0.2, vy: 24, ph: 2, age: 0 });
+    floater(W * 0.36, H * 0.36, '+1 light');
+    for (const u of [0.12, 0.2, 0.86]) plant(ridges[2], Math.round(u * (ridges[2].hs.length - 1)), u * W);
+    hud(); refreshLog();
+  }
+
+  // deep links, used for screenshots: ?mood=tense&hour=23&summon=veil&log&bare&nopanel
+  if (params.has('mood')) { setMood(params.get('mood')); Object.assign(mood, PRESETS[params.get('mood')] || {}); }
+  if (params.has('hour')) setHour(num('hour', 12));
+  if (params.has('bare')) document.body.classList.add('bare');
+  if (params.has('nopanel')) $('panel').style.display = 'none';
+  if (params.has('log')) setLog(true);
+  function deepLinks() {
+    if (params.has('summon')) {
+      const spec = SPECIES.find((s) => s.id === params.get('summon'));
+      if (spec) { nextRareAt = Infinity; summon(spec, true); }
+    }
+    if (params.has('drift')) showDrift();
+    if (params.has('show')) {
+      startShow(performance.now() / 1000, params.get('show'));
+      setTimeout(() => fish.forEach((f, i) => { const pt = show.pts[i % show.pts.length], R = M * 0.17; f.x = W / 2 + pt[0] * R; f.y = H * 0.44 + pt[1] * R; f.vx = f.vy = 0; }), 1500);
+    }
+    if (params.has('cross')) {
+      const pr = params.get('cross').split(',').map((id) => SPECIES.find((s) => s.id === id)).filter(Boolean);
+      if (pr.length === 2) {
+        for (const sp of pr) { if (!game.recorded[sp.id]) game.recorded[sp.id] = { at: Date.now(), stars: 2 }; pairSel.push(sp); }
+        game.light = Math.max(game.light, 5);
+        setLog(true);
+        $('crossBtn').style.display = '';
+        crossPair();
+      }
+    }
+  }
+
+  if (!DEMO) { document.body.classList.add('bare'); $('panel').style.display = 'none'; }
+  $('hudStat').addEventListener('click', () => setLog(true));
+  loadCreatures().then(loadDrift).then(deepLinks);
+  pollHelper();
+
+  requestAnimationFrame((now) => { lastTime = now; lastSceneAt = now; requestAnimationFrame(tick); });
+})();
+</script>
+</body>
+</html>

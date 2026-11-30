@@ -1,0 +1,82 @@
+[
+  {
+    "id": "bridal-spindle",
+    "name": "Bridal Spindle",
+    "latin": "Velarota lenta",
+    "note": "Rotates a quarter turn with every pulse, wrapping its own train around itself. By morning it has always come undone.",
+    "kind": "bell",
+    "colors": [
+      [
+        224,
+        140,
+        222
+      ],
+      [
+        202,
+        240,
+        226
+      ]
+    ],
+    "cross": 69,
+    "size": 0.092,
+    "aspect": 0.95,
+    "lobes": 10,
+    "tentacles": 22,
+    "tLen": 3.8,
+    "arms": 4,
+    "pattern": "veins",
+    "pulse": 0.14,
+    "born": "2026-11-30",
+    "by": "claude-fable-5-2"
+  },
+  {
+    "id": "loom-kite",
+    "name": "Loom Kite",
+    "latin": "Pectinala nocturna",
+    "note": "Glides with its wings held still. The spots on its back are not its own light; it gathers them from above and sets them out in seven rows.",
+    "kind": "ray",
+    "size": 0.23,
+    "cross": 52,
+    "colors": [
+      [
+        135,
+        188,
+        255
+      ],
+      [
+        230,
+        241,
+        255
+      ]
+    ],
+    "span": 0.58,
+    "spots": 21,
+    "born": "2026-11-30",
+    "by": "claude-fable-5-2"
+  },
+  {
+    "id": "tithe-string",
+    "name": "Tithe String",
+    "latin": "Catenula decimans",
+    "note": "Forty-seven lights when it arrives, forty-six when it leaves. We have never found the one it drops.",
+    "kind": "siphon",
+    "colors": [
+      [
+        212,
+        255,
+        64
+      ],
+      [
+        255,
+        72,
+        148
+      ]
+    ],
+    "cross": 74,
+    "size": 0.009,
+    "nodes": 47,
+    "spacing": 1.9,
+    "born": "2026-11-30",
+    "by": "claude-fable-5-2"
+  }
+]

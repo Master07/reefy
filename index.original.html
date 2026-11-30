@@ -1,0 +1,826 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Fathom</title>
+<style>
+  :root { color-scheme: dark; }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #01030a; cursor: none; }
+  canvas { position: fixed; inset: 0; display: block; }
+  .vignette {
+    position: fixed; inset: 0; pointer-events: none;
+    background:
+      radial-gradient(ellipse 120% 90% at 50% 42%, rgba(0,0,0,0) 28%, rgba(0,0,0,.28) 66%, rgba(0,0,0,.76) 100%),
+      linear-gradient(to bottom, rgba(0,0,0,.20) 0%, rgba(0,0,0,0) 20%, rgba(0,0,0,0) 68%, rgba(0,0,0,.38) 100%);
+  }
+  .grain {
+    position: fixed; inset: 0; pointer-events: none;
+    opacity: .045; mix-blend-mode: overlay; background-repeat: repeat;
+  }
+</style>
+</head>
+<body>
+<canvas id="sea"></canvas>
+<div class="vignette"></div>
+<div class="grain" id="grain"></div>
+<script>
+(() => {
+  'use strict';
+
+  const TAU = Math.PI * 2;
+  const canvas = document.getElementById('sea');
+  const ctx = canvas.getContext('2d', { alpha: false });
+  const shaftCanvas = document.createElement('canvas');
+  const sctx = shaftCanvas.getContext('2d');
+  const params = new URLSearchParams(location.search);
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  const num = (key, fallback) => (params.has(key) ? Number(params.get(key)) : fallback);
+
+  const CONFIG = {
+    latitude: num('lat', 37.7749),
+    longitude: num('lon', -122.4194),
+    density: num('density', 1),
+    demo: params.has('demo'),
+  };
+
+  const MOOD = {
+    enabled: !params.has('nomood'),
+    mic: params.has('mic'),
+  };
+
+  const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const smoothstep = (a, b, x) => {
+    const t = clamp((x - a) / (b - a), 0, 1);
+    return t * t * (3 - 2 * t);
+  };
+  const mix3 = (a, b, t) => [
+    a[0] + (b[0] - a[0]) * t,
+    a[1] + (b[1] - a[1]) * t,
+    a[2] + (b[2] - a[2]) * t,
+  ];
+  const rgba = (c, a) => `rgba(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])},${a})`;
+
+  let W = 0, H = 0, DPR = 1, frame = 0;
+  let snow = [], microbes = [], jellies = [], rings = [], motes = [], puffs = [];
+
+  const pointer = { x: 0, y: 0, last: -1e9, down: false };
+  let lastActivity = performance.now();
+
+  const scene = {
+    dayness: 0,
+    warmth: 0,
+    lean: 0,
+    shaftStrength: 0,
+    bioGain: 1,
+    bio: [120, 235, 220],
+    surface: [10, 40, 60],
+    shaft: [180, 220, 255],
+  };
+
+  function makeSprite(color, size = 64) {
+    const c = document.createElement('canvas');
+    c.width = c.height = size;
+    const g = c.getContext('2d');
+    const r = size / 2;
+    const grad = g.createRadialGradient(r, r, 0, r, r, r);
+    grad.addColorStop(0, rgba(color, 1));
+    grad.addColorStop(0.25, rgba(color, 0.55));
+    grad.addColorStop(0.6, rgba(color, 0.14));
+    grad.addColorStop(1, rgba(color, 0));
+    g.fillStyle = grad;
+    g.fillRect(0, 0, size, size);
+    return c;
+  }
+
+  let snowSprite = makeSprite([255, 255, 255]);
+  let bioSprite = makeSprite(scene.bio);
+
+  const mood = {
+    arousal: 0.12,
+    tension: 0.05,
+    focus: 0.2,
+    loudness: 0,
+    micOn: false,
+    keys: 0,
+    keyRate: 0,
+    backspaces: 0,
+    mouseSpeed: 0,
+    reversals: 0,
+    lastKeyAt: 0,
+    lastKey: 0,
+    keyGaps: [],
+    streakStart: 0,
+    lastMouseSample: { x: 0, y: 0, t: 0, vx: 0, vy: 0 },
+    keyWindow: [],
+    backspaceTimes: [],
+    moveSamples: [],
+  };
+
+  function recordKey(e) {
+    const now = performance.now();
+    mood.keyWindow.push(now);
+    if (mood.lastKeyAt && now - mood.lastKeyAt < 4000) {
+      mood.keyGaps.push(now - mood.lastKeyAt);
+      if (mood.keyGaps.length > 40) mood.keyGaps.shift();
+    }
+    if (!mood.streakStart || now - mood.lastKeyAt > 8000) mood.streakStart = now;
+    mood.lastKeyAt = now;
+    if (e.key === 'Backspace' || e.key === 'Delete') {
+      mood.backspaceTimes.push(now);
+      if (mood.backspaceTimes.length > 30) mood.backspaceTimes.shift();
+    }
+  }
+
+  function recordMove(x, y, now) {
+    const s = mood.lastMouseSample;
+    if (s.t) {
+      const dt = Math.max(1, now - s.t) / 1000;
+      const vx = (x - s.x) / dt;
+      const vy = (y - s.y) / dt;
+      const speed = Math.hypot(vx, vy);
+      const dot = vx * s.vx + vy * s.vy;
+      if (speed > 300 && dot < 0) mood.reversals++;
+      mood.moveSamples.push(speed);
+      if (mood.moveSamples.length > 90) mood.moveSamples.shift();
+      s.vx = vx;
+      s.vy = vy;
+    }
+    s.x = x;
+    s.y = y;
+    s.t = now;
+  }
+
+  function pruneWindow(now) {
+    const cut = now - 6000;
+    while (mood.keyWindow.length && mood.keyWindow[0] < cut) mood.keyWindow.shift();
+  }
+
+  function updateMood(dt) {
+    if (!MOOD.enabled) return;
+    const now = performance.now();
+    pruneWindow(now);
+
+    const keysIn6s = mood.keyWindow.length;
+    const keyRate = keysIn6s / 6;
+    const typingActive = now - mood.lastKeyAt < 4000;
+
+    let backspaceBurst = 0;
+    if (mood.backspaceTimes.length >= 3) {
+      const span = mood.backspaceTimes[mood.backspaceTimes.length - 1] - mood.backspaceTimes[0];
+      backspaceBurst = clamp(6 - span / 500, 0, 1) * clamp(mood.backspaceTimes.length / 5, 0, 1);
+    }
+    mood.backspaceTimes = mood.backspaceTimes.filter((t) => now - t < 6000);
+
+    const alive = mood.moveSamples.filter((v) => v > 0);
+    const mouseSpeed = alive.length ? alive.reduce((a, b) => a + b, 0) / alive.length : 0;
+    mood.moveSamples.length = 0;
+    const reversalRate = clamp(mood.reversals / 8, 0, 1);
+    mood.reversals = 0;
+
+    const streak = now - mood.streakStart;
+    const focusScore = clamp((typingActive ? Math.min(streak / 90000, 1) * 0.8 + clamp(keyRate / 5, 0, 1) * 0.2 : 0), 0, 1);
+
+    const idle = clamp((now - lastActivity) / 90000, 0, 1);
+
+    const targetArousal = clamp(
+      0.62 * clamp(keyRate / 6, 0, 1) +
+      0.22 * clamp(mouseSpeed / 900, 0, 1) +
+      0.16 * mood.loudness -
+      idle * 0.5,
+      0, 1
+    );
+    const targetTension = clamp(
+      0.45 * backspaceBurst +
+      0.3 * reversalRate +
+      0.15 * clamp(mouseSpeed / 1200, 0, 1) +
+      0.1 * (1 - scene.dayness) * 0.5 -
+      0.2 * focusScore,
+      0, 1
+    );
+
+    const k = clamp(dt * 0.35, 0, 1);
+    mood.arousal += (targetArousal - mood.arousal) * k;
+    mood.tension += (targetTension - mood.tension) * k;
+    mood.focus += (focusScore - mood.focus) * clamp(dt * 0.2, 0, 1);
+    mood.keyRate = keyRate;
+  }
+
+  async function startMic() {
+    if (!MOOD.mic || mood.micOn) return;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const ac = new (window.AudioContext || window.webkitAudioContext)();
+      const src = ac.createMediaStreamSource(stream);
+      const analyser = ac.createAnalyser();
+      analyser.fftSize = 512;
+      src.connect(analyser);
+      const buf = new Uint8Array(analyser.fftSize);
+      mood.micOn = true;
+      setInterval(() => {
+        analyser.getByteTimeDomainData(buf);
+        let sum = 0;
+        for (let i = 0; i < buf.length; i++) {
+          const v = (buf[i] - 128) / 128;
+          sum += v * v;
+        }
+        const rms = Math.sqrt(sum / buf.length);
+        const level = clamp((rms - 0.012) / 0.09, 0, 1);
+        mood.loudness += (level - mood.loudness) * 0.15;
+      }, 120);
+    } catch (err) {
+      mood.micOn = false;
+    }
+  }
+
+  function buildGrain() {
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const g = c.getContext('2d');
+    const img = g.createImageData(128, 128);
+    for (let i = 0; i < img.data.length; i += 4) {
+      const v = 90 + Math.random() * 130;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
+      img.data[i + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+    document.getElementById('grain').style.backgroundImage = `url(${c.toDataURL()})`;
+  }
+
+  function solar(date, lat, lon) {
+    const rad = Math.PI / 180;
+    const start = Date.UTC(date.getUTCFullYear(), 0, 0);
+    const doy = (Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()) - start) / 86400000;
+    const hour = date.getUTCHours() + date.getUTCMinutes() / 60 + date.getUTCSeconds() / 3600;
+    const g = (TAU / 365) * (doy - 1 + (hour - 12) / 24);
+    const decl = 0.006918 - 0.399912 * Math.cos(g) + 0.070257 * Math.sin(g)
+      - 0.006758 * Math.cos(2 * g) + 0.000907 * Math.sin(2 * g)
+      - 0.002697 * Math.cos(3 * g) + 0.00148 * Math.sin(3 * g);
+    const eqtime = 229.18 * (0.000075 + 0.001868 * Math.cos(g) - 0.032077 * Math.sin(g)
+      - 0.014615 * Math.cos(2 * g) - 0.040849 * Math.sin(2 * g));
+    const solarMinutes = hour * 60 + eqtime + 4 * lon;
+    const hourAngle = (solarMinutes / 4 - 180) * rad;
+    const latR = lat * rad;
+    const cosZ = Math.sin(latR) * Math.sin(decl) + Math.cos(latR) * Math.cos(decl) * Math.cos(hourAngle);
+    const elevation = (Math.asin(clamp(cosZ, -1, 1))) / rad;
+    const azimuth = Math.atan2(Math.sin(hourAngle), Math.cos(hourAngle) * Math.sin(latR) - Math.tan(decl) * Math.cos(latR));
+    return { elevation, azimuth };
+  }
+
+  function updateScene() {
+    const sun = solar(new Date(), CONFIG.latitude, CONFIG.longitude);
+    const dayness = smoothstep(-9, 18, sun.elevation);
+    const warmth = Math.exp(-Math.pow((sun.elevation - 1) / 7, 2));
+    const surface = mix3(mix3([3, 10, 20], [16, 58, 84], dayness), [78, 66, 74], warmth * 0.55);
+    scene.dayness = dayness;
+    scene.warmth = warmth;
+    scene.lean = clamp(Math.sin(sun.azimuth) * 0.55, -0.55, 0.55);
+    scene.surface = surface;
+    scene.shaftStrength = dayness * (0.55 + 0.45 * warmth);
+    scene.shaft = mix3([150, 195, 255], [255, 205, 165], warmth);
+    scene.bioGain = 0.5 + 0.85 * (1 - dayness);
+    scene.baseShaft = scene.shaftStrength;
+    bioSprite = makeSprite(scene.bio);
+  }
+
+  function resize() {
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = Math.floor(W * DPR);
+    canvas.height = Math.floor(H * DPR);
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    shaftCanvas.width = Math.ceil(W / 2);
+    shaftCanvas.height = Math.ceil(H / 2);
+    sctx.setTransform(0.5, 0, 0, 0.5, 0, 0);
+    seed();
+  }
+
+  function edgeBiasedX() {
+    const side = Math.random() < 0.5 ? -1 : 1;
+    return W / 2 + side * (W / 2) * Math.pow(Math.random(), 0.55);
+  }
+
+  function seed() {
+    snow = [];
+    microbes = [];
+    jellies = [];
+    rings = [];
+    motes = [];
+    puffs = [];
+
+    const snowCount = Math.round(clamp((W * H) / 9000, 90, 280) * CONFIG.density);
+    for (let i = 0; i < snowCount; i++) snow.push(newSnow(true));
+
+    const microbeCount = Math.round(clamp((W * H) / 26000, 34, 110) * CONFIG.density);
+    for (let i = 0; i < microbeCount; i++) microbes.push(newMicrobe(true));
+
+    const jellyCount = clamp(Math.round((W * H) / 620000), 2, 5);
+    for (let i = 0; i < jellyCount; i++) jellies.push(newJelly(false, true));
+  }
+
+  function newSnow(initial) {
+    const z = Math.pow(Math.random(), 1.7);
+    return {
+      x: rand(0, W),
+      y: initial ? rand(0, H) : rand(-40, -10),
+      z,
+      r: 0.5 + z * 2.4,
+      vy: 5 + z * 15,
+      vx: 0,
+      sway: rand(0, TAU),
+      swayAmp: 3 + z * 11,
+      swaySpeed: rand(0.04, 0.14),
+      alpha: 0.08 + z * 0.32,
+    };
+  }
+
+  function newMicrobe(initial) {
+    const hue = Math.random() < 0.78 ? scene.bio : [150, 165, 255];
+    return {
+      x: edgeBiasedX(),
+      y: initial ? rand(0, H) : rand(H * 0.5, H),
+      vx: 0,
+      vy: rand(-3.2, -0.8),
+      r: rand(0.7, 2.3),
+      glow: rand(0.05, 0.35),
+      phase: rand(0, TAU),
+      speed: rand(0.15, 0.5),
+      color: hue,
+    };
+  }
+
+  function newJelly(big, initial) {
+    return {
+      x: big ? W * rand(0.25, 0.75) : rand(0.08, 0.92) * W,
+      y: initial ? rand(0.1, 1.05) * H : H + rand(60, 220),
+      size: big ? rand(150, 235) : rand(38, 88),
+      vx: rand(-2.5, 2.5),
+      vy: big ? rand(3.5, 6) : rand(2.5, 6.5),
+      pulseRate: rand(0.12, 0.26),
+      phase: rand(0, TAU),
+      alpha: big ? 0.6 : rand(0.16, 0.34),
+      large: big,
+      tint: Math.random() < 0.7 ? scene.bio : [160, 175, 255],
+    };
+  }
+
+  function spawnRing(x, y, slow) {
+    rings.push({ x, y, age: 0, life: slow ? 11 : 6.5, speed: slow ? 34 : 56, glow: slow ? 0.8 : 0.5 });
+  }
+
+  function scheduleEvent(t) {
+    const gap = CONFIG.demo ? rand(18, 50) : rand(6 * 3600, 20 * 3600);
+    nextEventAt = t + gap;
+  }
+
+  let nextEventAt = 0;
+
+  function triggerEvent(t) {
+    const roll = Math.random();
+    if (roll < 0.42) {
+      jellies.push(newJelly(true, false));
+    } else if (roll < 0.76) {
+      const x = W * rand(0.15, 0.85);
+      const y = H * rand(0.25, 0.8);
+      spawnRing(x, y, true);
+      puffs.push({ x, y, age: 0, life: 9, r: rand(140, 240) });
+      for (let i = 0; i < 14; i++) {
+        const m = newMicrobe(false);
+        m.x = x + rand(-90, 90);
+        m.y = y + rand(-60, 60);
+        m.glow = rand(0.6, 1);
+        microbes.push(m);
+      }
+      if (microbes.length > 150) microbes.splice(0, microbes.length - 150);
+    } else {
+      const x = W * rand(0.1, 0.9);
+      motes.push({ x, y: -30, vy: rand(18, 34), vx: rand(-6, 6), r: rand(1.6, 3.2), age: 0, life: rand(26, 40) });
+    }
+  }
+
+  function updateSnow(t, dt, calm) {
+    const now = performance.now();
+    const stirring = now - pointer.last < 2400;
+    for (let i = 0; i < snow.length; i++) {
+      const p = snow[i];
+      if (stirring) {
+        const dx = p.x - pointer.x, dy = p.y - pointer.y;
+        const d2 = dx * dx + dy * dy;
+        const R = 260;
+        if (d2 < R * R) {
+          const d = Math.sqrt(d2) || 1;
+          const f = (1 - d / R) * 260;
+          p.vx += (dx / d) * f * dt;
+          p.vy += (dy / d) * f * dt * 0.5;
+        }
+      }
+      p.vy += ((5 + p.z * 15) - p.vy) * Math.min(1, dt * 0.7);
+      p.x += (p.vx + Math.sin(t * p.swaySpeed + p.sway) * p.swayAmp * 0.35) * dt * calm;
+      p.y += p.vy * dt * calm;
+      p.vx *= Math.exp(-dt * 1.1);
+      if (p.y > H + 20) { Object.assign(p, newSnow(false)); }
+      if (p.x < -30) p.x = W + 20;
+      if (p.x > W + 30) p.x = -20;
+    }
+  }
+
+  function updateMicrobes(t, dt, calm) {
+    const now = performance.now();
+    const stirring = now - pointer.last < 2400;
+    for (let i = 0; i < microbes.length; i++) {
+      const p = microbes[i];
+      if (stirring) {
+        const dx = p.x - pointer.x, dy = p.y - pointer.y;
+        const d2 = dx * dx + dy * dy;
+        const R = 220;
+        if (d2 < R * R) {
+          const d = Math.sqrt(d2) || 1;
+          const f = (1 - d / R);
+          p.vx += (dx / d) * f * 90 * dt;
+          p.vy += (dy / d) * f * 60 * dt;
+          p.glow = Math.min(1, p.glow + f * dt * 2.6);
+        }
+      }
+      p.vx += Math.sin(t * p.speed + p.phase) * 5 * dt;
+      p.vy += Math.cos(t * p.speed * 0.7 + p.phase) * 2.5 * dt;
+      p.vy += (-2.2 - p.vy) * Math.min(1, dt * 0.4);
+      p.x += p.vx * dt * calm;
+      p.y += p.vy * dt * calm;
+      p.vx *= Math.exp(-dt * 0.55);
+      p.glow *= Math.exp(-dt * 0.32);
+      if (p.y < -30) { p.y = H + rand(10, 60); p.x = edgeBiasedX(); }
+      if (p.x < -30) p.x = W + 20;
+      if (p.x > W + 30) p.x = -20;
+    }
+
+    for (let i = 0; i < rings.length; i++) {
+      const r = rings[i];
+      const radius = 14 + r.age * r.speed;
+      const band = 26;
+      for (let j = 0; j < microbes.length; j++) {
+        const m = microbes[j];
+        const dx = m.x - r.x, dy = m.y - r.y;
+        const d = Math.sqrt(dx * dx + dy * dy);
+        if (Math.abs(d - radius) < band) {
+          const f = 1 - Math.abs(d - radius) / band;
+          m.glow = Math.min(1, m.glow + f * 0.06);
+        }
+      }
+    }
+  }
+
+  function updateJellies(t, dt, calm) {
+    for (let i = jellies.length - 1; i >= 0; i--) {
+      const j = jellies[i];
+      const pulse = Math.sin(t * j.pulseRate * TAU + j.phase);
+      j.y -= (j.vy * (0.55 + 0.75 * (pulse * 0.5 + 0.5))) * dt * calm;
+      j.x += (j.vx + Math.sin(t * 0.06 + j.phase) * 6) * dt * calm;
+      if (j.y < -j.size * 2.2) {
+        if (j.large) jellies.splice(i, 1);
+        else Object.assign(j, newJelly(false, false));
+      }
+      if (j.x < -j.size * 1.5) j.x = W + j.size;
+      if (j.x > W + j.size * 1.5) j.x = -j.size;
+    }
+  }
+
+  function updateRings(dt) {
+    for (let i = rings.length - 1; i >= 0; i--) {
+      rings[i].age += dt;
+      if (rings[i].age > rings[i].life) rings.splice(i, 1);
+    }
+    for (let i = motes.length - 1; i >= 0; i--) {
+      const m = motes[i];
+      m.age += dt;
+      m.x += m.vx * dt;
+      m.y += m.vy * dt;
+      if (m.age > m.life || m.y > H + 40) motes.splice(i, 1);
+    }
+    for (let i = puffs.length - 1; i >= 0; i--) {
+      puffs[i].age += dt;
+      if (puffs[i].age > puffs[i].life) puffs.splice(i, 1);
+    }
+  }
+
+  function drawBackground() {
+    const day = scene.dayness;
+    const top = scene.surface;
+    const bottom = mix3([1, 3, 7], [2, 11, 20], day);
+    const grad = ctx.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0, rgba(top, 1));
+    grad.addColorStop(0.45, rgba(mix3(top, bottom, 0.75), 1));
+    grad.addColorStop(1, rgba(bottom, 1));
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+    if (scene.shaftStrength > 0.01) {
+      const glow = ctx.createRadialGradient(W * 0.5, -H * 0.15, 0, W * 0.5, -H * 0.15, H * 0.95);
+      glow.addColorStop(0, rgba(scene.shaft, 0.10 * scene.shaftStrength));
+      glow.addColorStop(0.4, rgba(scene.shaft, 0.035 * scene.shaftStrength));
+      glow.addColorStop(1, rgba(scene.shaft, 0));
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, W, H);
+      ctx.globalCompositeOperation = 'source-over';
+    }
+  }
+
+  const shafts = [];
+  function buildShafts() {
+    shafts.length = 0;
+    const n = 7;
+    for (let i = 0; i < n; i++) {
+      shafts.push({
+        x: rand(-0.08, 1.08),
+        w: rand(0.035, 0.12),
+        lean: rand(-0.07, 0.07),
+        speed: rand(0.03, 0.1),
+        phase: rand(0, TAU),
+        alpha: rand(0.45, 1),
+      });
+    }
+  }
+
+  function drawShafts(t) {
+    sctx.setTransform(1, 0, 0, 1, 0, 0);
+    sctx.clearRect(0, 0, shaftCanvas.width, shaftCanvas.height);
+    sctx.setTransform(0.5, 0, 0, 0.5, 0, 0);
+    sctx.globalCompositeOperation = 'lighter';
+
+    const intensity = scene.shaftStrength;
+    for (let i = 0; i < shafts.length; i++) {
+      const s = shafts[i];
+      const flicker = 0.62 + 0.38 * Math.sin(t * 0.17 + s.phase + Math.sin(t * 0.05 + s.phase) * 1.5);
+      const a = intensity * s.alpha * flicker * 0.11;
+      if (a < 0.002) continue;
+      const drift = Math.sin(t * s.speed + s.phase) * W * 0.02;
+      const topX = s.x * W + drift;
+      const botX = topX + (s.lean + scene.lean) * H * 0.85;
+      const topW = s.w * W * 0.22;
+      const botW = s.w * W;
+      const grad = sctx.createLinearGradient(0, 0, 0, H * 0.95);
+      grad.addColorStop(0, rgba(scene.shaft, a));
+      grad.addColorStop(0.45, rgba(scene.shaft, a * 0.45));
+      grad.addColorStop(1, rgba(scene.shaft, 0));
+      sctx.fillStyle = grad;
+      sctx.beginPath();
+      sctx.moveTo(topX - topW, -H * 0.05);
+      sctx.lineTo(topX + topW, -H * 0.05);
+      sctx.lineTo(botX + botW, H * 0.95);
+      sctx.lineTo(botX - botW, H * 0.95);
+      sctx.closePath();
+      sctx.fill();
+    }
+
+    const surf = sctx.createLinearGradient(0, -H * 0.1, 0, H * 0.12);
+    surf.addColorStop(0, rgba(scene.shaft, intensity * 0.10));
+    surf.addColorStop(1, rgba(scene.shaft, 0));
+    sctx.fillStyle = surf;
+    sctx.fillRect(0, -H * 0.1, W, H * 0.22);
+  }
+
+  function drawSnow() {
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < snow.length; i++) {
+      const p = snow[i];
+      const s = p.r * 4.5;
+      const q = 0.42 + 0.58 * smoothstep(0, 0.22, Math.abs(p.x - W / 2) / (W / 2));
+      ctx.globalAlpha = p.alpha * q * (0.35 + 0.65 * scene.dayness + 0.25);
+      ctx.drawImage(snowSprite, p.x - s, p.y - s, s * 2, s * 2);
+    }
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  function drawMicrobes(t) {
+    ctx.globalCompositeOperation = 'lighter';
+    const gain = scene.bioGain;
+    for (let i = 0; i < microbes.length; i++) {
+      const p = microbes[i];
+      const glimmer = 0.72 + 0.28 * Math.sin(t * 0.9 + p.phase);
+      const a = (0.06 + p.glow * 0.9) * glimmer * gain;
+      const s = p.r * (5 + p.glow * 6);
+      ctx.globalAlpha = Math.min(1, a);
+      if (p.color === snowSprite) continue;
+      ctx.drawImage(bioSprite, p.x - s, p.y - s, s * 2, s * 2);
+    }
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  function drawJelly(j, t) {
+    const squeeze = 0.5 + 0.5 * Math.sin(t * j.pulseRate * TAU + j.phase);
+    const w = j.size * (1 - 0.1 * squeeze);
+    const h = j.size * (0.5 + 0.12 * squeeze);
+    const c = j.tint;
+    const a = j.alpha * clamp(0.35 + scene.bioGain * 0.75, 0, 1.2);
+
+    ctx.save();
+    ctx.translate(j.x, j.y);
+    ctx.globalCompositeOperation = 'lighter';
+
+    const halo = ctx.createRadialGradient(0, -h * 0.25, 0, 0, -h * 0.25, w * 1.7);
+    halo.addColorStop(0, rgba(c, 0.09 * a));
+    halo.addColorStop(0.5, rgba(c, 0.035 * a));
+    halo.addColorStop(1, rgba(c, 0));
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(0, -h * 0.25, w * 1.7, 0, TAU);
+    ctx.fill();
+
+    const body = ctx.createLinearGradient(0, -h, 0, h * 0.25);
+    body.addColorStop(0, rgba(c, 0.30 * a));
+    body.addColorStop(0.55, rgba(c, 0.13 * a));
+    body.addColorStop(1, rgba(c, 0.01 * a));
+    ctx.beginPath();
+    ctx.moveTo(-w, 0);
+    ctx.bezierCurveTo(-w, -h * 1.5, w, -h * 1.5, w, 0);
+    const lobes = 5;
+    for (let i = 0; i < lobes; i++) {
+      const x0 = w - (2 * w) * (i / lobes);
+      const x1 = w - (2 * w) * ((i + 1) / lobes);
+      ctx.quadraticCurveTo((x0 + x1) / 2, h * 0.17, x1, 0);
+    }
+    ctx.closePath();
+    ctx.fillStyle = body;
+    ctx.fill();
+    ctx.strokeStyle = rgba(c, 0.30 * a);
+    ctx.lineWidth = Math.max(0.6, j.size * 0.012);
+    ctx.stroke();
+
+    ctx.beginPath();
+    const n = 7;
+    for (let i = 0; i < n; i++) {
+      const tx = (-0.82 + (1.64 * i) / (n - 1)) * w;
+      const len = h * (1.25 + 0.75 * Math.abs(Math.sin(j.phase + i * 0.9)));
+      const wob = Math.sin(t * 0.35 + i * 1.1 + j.phase) * w * 0.22;
+      ctx.moveTo(tx, 0);
+      ctx.bezierCurveTo(tx, len * 0.35, tx + wob, len * 0.72, tx + wob * 0.7, len);
+    }
+    ctx.strokeStyle = rgba(c, 0.13 * a);
+    ctx.lineWidth = Math.max(0.5, j.size * 0.007);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  function drawRings() {
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < rings.length; i++) {
+      const r = rings[i];
+      const k = 1 - r.age / r.life;
+      const radius = 14 + r.age * r.speed;
+      const band = 22 + r.age * 1.6;
+      const g = ctx.createRadialGradient(r.x, r.y, Math.max(0, radius - band), r.x, r.y, radius + band);
+      g.addColorStop(0, rgba(scene.bio, 0));
+      g.addColorStop(0.5, rgba(scene.bio, 0.16 * k * r.glow));
+      g.addColorStop(1, rgba(scene.bio, 0));
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, radius + band, 0, TAU);
+      ctx.fill();
+    }
+    for (let i = 0; i < puffs.length; i++) {
+      const p = puffs[i];
+      const k = 1 - p.age / p.life;
+      const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r);
+      g.addColorStop(0, rgba(scene.bio, 0.10 * k));
+      g.addColorStop(1, rgba(scene.bio, 0));
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, TAU);
+      ctx.fill();
+    }
+    for (let i = 0; i < motes.length; i++) {
+      const m = motes[i];
+      const k = Math.sin(Math.PI * Math.min(1, m.age / m.life));
+      const s = m.r * 14;
+      ctx.globalAlpha = 0.55 * k;
+      ctx.drawImage(bioSprite, m.x - s, m.y - s, s * 2, s * 2);
+      ctx.globalAlpha = 0.9 * k;
+      ctx.fillStyle = rgba([220, 255, 250], 1);
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, m.r * 0.6, 0, TAU);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  let lastTime = performance.now();
+  function tick(now) {
+    const t = now / 1000;
+    const dt = Math.min(0.06, (now - lastTime) / 1000);
+    lastTime = now;
+    frame++;
+
+    if (now - lastSceneAt > 30000) { updateScene(); lastSceneAt = now; }
+    updateMood(dt);
+
+    const idle = clamp((performance.now() - lastActivity) / 120000, 0, 1);
+    const alertness = MOOD.enabled ? 0.55 + mood.arousal * 0.85 + mood.tension * 0.35 : 1;
+    const calm = (reduced ? 0.55 : 1) * (1 - idle * 0.45) * alertness;
+
+    if (MOOD.enabled) {
+      const warmShift = mood.tension * 0.6;
+      scene.bio = mix3([120, 235, 220], [72, 148, 186], warmShift);
+      scene.bioGain = (0.5 + 0.85 * (1 - scene.dayness)) * (0.72 + mood.arousal * 0.7) * (1 - mood.tension * 0.22);
+      scene.shaftStrength = clamp(scene.baseShaft + (mood.arousal * 0.22 - mood.focus * 0.12), 0, 1.2);
+      if (now - lastSpriteAt > 1500) {
+        const drift = Math.abs(scene.bio[1] - spriteBio[1]) + Math.abs(scene.bio[2] - spriteBio[2]);
+        if (drift > 6) { bioSprite = makeSprite(scene.bio); spriteBio = scene.bio.slice(); }
+        lastSpriteAt = now;
+      }
+    }
+
+    updateSnow(t, dt, calm);
+    updateMicrobes(t, dt, calm);
+    updateJellies(t, dt, calm);
+    updateRings(dt);
+    if (t > nextEventAt) { triggerEvent(t); scheduleEvent(t); }
+
+    drawBackground();
+    if (frame % 3 === 1) drawShafts(t);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.drawImage(shaftCanvas, 0, 0, W, H);
+    ctx.globalCompositeOperation = 'source-over';
+    drawSnow();
+    drawMicrobes(t);
+    for (let i = 0; i < jellies.length; i++) drawJelly(jellies[i], t);
+    drawRings();
+
+    requestAnimationFrame(tick);
+  }
+
+  let lastSceneAt = -1e9;
+  let lastSpriteAt = 0;
+  let spriteBio = scene.bio.slice();
+
+  let lastRingAt = 0;
+  function onKey(e) {
+    lastActivity = performance.now();
+    recordKey(e);
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === 'J' || e.key === 'j') {
+      if (e.shiftKey) { triggerEvent(performance.now() / 1000); scheduleEvent(performance.now() / 1000); }
+      return;
+    }
+    if (e.key.length !== 1 && e.key !== 'Backspace' && e.key !== 'Enter' && e.key !== ' ') return;
+    const now = performance.now();
+    if (now - lastRingAt < 420) return;
+    lastRingAt = now;
+    const recent = now - pointer.last < 6000;
+    const x = recent ? pointer.x : W * 0.5;
+    const y = recent ? pointer.y : H * 0.62;
+    spawnRing(x + rand(-10, 10), y + rand(-10, 10), false);
+  }
+
+  function onPointer(e) {
+    const now = performance.now();
+    pointer.x = e.clientX;
+    pointer.y = e.clientY;
+    pointer.last = now;
+    lastActivity = now;
+    recordMove(e.clientX, e.clientY, now);
+  }
+
+  function onPointerDown(e) {
+    onPointer(e);
+    spawnRing(e.clientX, e.clientY, false);
+    for (let i = 0; i < 6; i++) {
+      const m = microbes[Math.floor(Math.random() * microbes.length)];
+      if (!m) break;
+      m.x = clamp(e.clientX + rand(-40, 40), 0, W);
+      m.y = clamp(e.clientY + rand(-40, 40), 0, H);
+      m.glow = 1;
+    }
+  }
+
+  let hidden = false;
+  document.addEventListener('visibilitychange', () => {
+    hidden = document.hidden;
+    lastTime = performance.now();
+  });
+
+  window.addEventListener('resize', resize);
+  window.addEventListener('pointermove', onPointer, { passive: true });
+  window.addEventListener('pointerdown', onPointerDown, { passive: true });
+  window.addEventListener('keydown', onKey);
+
+  buildGrain();
+  buildShafts();
+  updateScene();
+  resize();
+  if (MOOD.mic) startMic();
+  nextEventAt = performance.now() / 1000 + rand(70, 200);
+  requestAnimationFrame((now) => { lastTime = now; lastSceneAt = now; requestAnimationFrame(tick); });
+})();
+</script>
+</body>
+</html>
