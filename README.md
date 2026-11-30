@@ -1,4 +1,4 @@
-# Reefy — something weird swims by daily
+# Reefy - Something weird swims by daily
 
 A deep-sea ecosystem in near-darkness that lives behind your desktop. It drifts on its own, changes its water with how you are working, and gains a new species every day, invented by Claude Fable 5.2.
 
